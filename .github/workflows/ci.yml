@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: prefix-dev/setup-pixi@v0.8.1
+      - uses: prefix-dev/setup-pixi@v0.11.3
         with: { locked: true }          # fails if pixi.lock is out of date with pixi.toml / pyproject.toml
       - run: pixi run check-sync
       - run: npm ci --dry-run           # fails if package-lock.json is out of sync with package.json
