@@ -1,0 +1,24 @@
+# --- build the web UI ---
+FROM node:22-alpine AS web
+WORKDIR /app/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+# --- run API + built UI on one port ---
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 STUDYBUDDY_DATA_DIR=/data STUDYBUDDY_FRONTEND_DIST=/app/frontend/dist
+RUN useradd --create-home --uid 10001 app && mkdir /data && chown app /data
+WORKDIR /app
+COPY backend/pyproject.toml backend/pyproject.toml
+COPY backend/app backend/app
+RUN pip install --no-cache-dir ./backend
+COPY --from=web /app/frontend/dist frontend/dist
+USER app
+WORKDIR /app/backend
+EXPOSE 8000
+VOLUME /data
+HEALTHCHECK CMD python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/v1/health')"
+# Ollama runs on the host: reach it via host.docker.internal (set in docker-compose.yml)
+CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

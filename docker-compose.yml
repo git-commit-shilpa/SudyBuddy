@@ -1,0 +1,14 @@
+services:
+  studybuddy:
+    build: .
+    ports: ["127.0.0.1:8000:8000"]          # only reachable from this computer
+    environment:
+      STUDYBUDDY_OLLAMA_URL: http://host.docker.internal:11434   # Ollama running on the host (Windows/Mac)
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes: ["studybuddy-data:/data"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+volumes:
+  studybuddy-data:

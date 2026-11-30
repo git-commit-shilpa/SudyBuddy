@@ -1,0 +1,34 @@
+# secrets / local config
+.env
+.env.*
+!.env.example
+
+# data (database + uploaded study materials stay local)
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# python
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# node
+node_modules/
+frontend/dist/
+
+# pixi
+.pixi/
+# NOTE: pixi.lock and frontend/package-lock.json MUST be committed
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.claude/settings.local.json
