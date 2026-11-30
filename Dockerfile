@@ -1,5 +1,5 @@
 # --- build the web UI ---
-FROM node:22-alpine AS web
+FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS web
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
@@ -7,7 +7,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # --- run API + built UI on one port ---
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 STUDYBUDDY_DATA_DIR=/data STUDYBUDDY_FRONTEND_DIST=/app/frontend/dist
 # Security: upgrade libzstd1 to the Debian 13 fix for CVE-2026-124851 (>= 1.5.7+dfsg-1+deb13u1);
 # the python:3.12-slim base image still ships the vulnerable build.
