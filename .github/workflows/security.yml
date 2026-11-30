@@ -30,7 +30,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t studybuddy:scan .
+      - run: docker build --pull --no-cache -t studybuddy:scan .   # fresh base + packages, never a stale cached layer
+      - name: Verify libzstd1 is patched (CVE-2026-124851, fixed in 1.5.7+dfsg-1+deb13u1)
+        run: |
+          v=$(docker run --rm --entrypoint dpkg-query studybuddy:scan -W -f='${Version}' libzstd1)
+          echo "installed libzstd1: $v"
+          dpkg --compare-versions "$v" ge 1.5.7+dfsg-1+deb13u1
       # Pinned to the full commit SHA of the GPG-verified v0.36.0 release (tags were re-issued with a "v" prefix
       # after the March 2026 supply-chain incident; the old "0.28.0" tag no longer exists).
       # Allowlist needs: aquasecurity/trivy-action@<this sha> and its nested aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514

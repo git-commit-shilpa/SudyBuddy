@@ -9,6 +9,11 @@ RUN npm run build
 # --- run API + built UI on one port ---
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 STUDYBUDDY_DATA_DIR=/data STUDYBUDDY_FRONTEND_DIST=/app/frontend/dist
+# Security: upgrade libzstd1 to the Debian 13 fix for CVE-2026-124851 (>= 1.5.7+dfsg-1+deb13u1);
+# the python:3.12-slim base image still ships the vulnerable build.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade libzstd1 \
+    && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --uid 10001 app && mkdir /data && chown app /data
 WORKDIR /app
 COPY backend/pyproject.toml backend/pyproject.toml
