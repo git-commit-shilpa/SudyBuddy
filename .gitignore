@@ -22,6 +22,9 @@ htmlcov/
 node_modules/
 frontend/dist/
 
+# generated SBOMs (CI uploads them as artifacts)
+sbom/
+
 # pixi
 .pixi/
 # NOTE: pixi.lock and frontend/package-lock.json MUST be committed
