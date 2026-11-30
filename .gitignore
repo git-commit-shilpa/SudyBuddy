@@ -21,6 +21,7 @@ htmlcov/
 # node
 node_modules/
 frontend/dist/
+*.tsbuildinfo
 
 # generated SBOMs (CI uploads them as artifacts)
 sbom/
