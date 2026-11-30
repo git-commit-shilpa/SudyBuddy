@@ -87,5 +87,5 @@ Remove the rule when faster-whisper releases support for the newer PyAV and the 
 
 ## Repository hygiene note
 
-`frontend/tsconfig.tsbuildinfo` is tracked in git although it is a build artifact; every `tsc -b` run modifies it.
-Consider removing it from the index and adding it to `.gitignore`.
+`frontend/tsconfig.tsbuildinfo` is a TypeScript build cache. It used to be tracked, so every `tsc -b` run modified it;
+it is now untracked and ignored (`*.tsbuildinfo` in `.gitignore`).
