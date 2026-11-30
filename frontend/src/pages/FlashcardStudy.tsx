@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Check, PartyPopper, RotateCcw, Shuffle, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api/client'
-import type { Card } from '../api/types'
+import type { Card, Deck } from '../api/types'
 import { ErrorBox, PageLoader, ProgressBar, RefChip, Warnings } from '../components/ui'
 
 export function FlipCard({ card, flipped, onFlip }: { card: Card; flipped: boolean; onFlip: () => void }) {
@@ -29,32 +29,40 @@ export function FlipCard({ card, flipped, onFlip }: { card: Card; flipped: boole
 export default function FlashcardStudy() {
   const { courseId, id } = useParams()
   const deck = useQuery({ queryKey: ['deck', id], queryFn: () => api.deck(Number(id)) })
-  const qc = useQueryClient()
   const [mode, setMode] = useState<'due' | 'all'>('due')
-  const [queue, setQueue] = useState<Card[] | null>(null)
+
+  if (deck.isLoading || !deck.data) return deck.error ? <ErrorBox error={deck.error} /> : <PageLoader />
+  // Session state lives in <StudySession>. A new key (different mode, deck or card count) mounts a fresh
+  // session, so the queue is initialised from the data instead of being synced from an effect.
+  return (
+    <StudySession
+      key={`${mode}:${deck.data.id}:${deck.data.cards.length}`}
+      deck={deck.data} courseId={courseId} mode={mode} onModeChange={setMode} onReset={() => deck.refetch()}
+    />
+  )
+}
+
+function StudySession({ deck: d, courseId, mode, onModeChange, onReset }: {
+  deck: Deck; courseId: string | undefined; mode: 'due' | 'all'; onModeChange: (m: 'due' | 'all') => void; onReset: () => void
+}) {
+  const qc = useQueryClient()
+  const today = new Date().toISOString().slice(0, 10)
+  const isDue = (c: Card) => !c.due_on || c.due_on <= today
+  const dueCount = d.cards.filter(isDue).length
+  const [queue, setQueue] = useState<Card[]>(() => (mode === 'all' ? d.cards : d.cards.filter(isDue)))
   const [i, setI] = useState(0)
   const [flipped, setFlipped] = useState(false)
   const [known, setKnown] = useState(0)
-
-  const today = new Date().toISOString().slice(0, 10)
-  const cards = deck.data?.cards
-  const dueCount = useMemo(() => (cards ?? []).filter((c) => !c.due_on || c.due_on <= today).length, [cards, today])
-
-  useEffect(() => {
-    if (!cards) return
-    const pool = mode === 'all' ? cards : cards.filter((c) => !c.due_on || c.due_on <= today)
-    setQueue(pool); setI(0); setFlipped(false); setKnown(0)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, deck.data?.id, cards?.length])
 
   const review = useMutation({
     mutationFn: ({ cid, ok }: { cid: number; ok: boolean }) => api.reviewCard(cid, ok),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['course-content', Number(courseId)] }),
   })
-  const reset = useMutation({ mutationFn: () => api.resetDeck(Number(id)), onSuccess: () => { deck.refetch(); qc.invalidateQueries({ queryKey: ['course-content', Number(courseId)] }) } })
+  const reset = useMutation({
+    mutationFn: () => api.resetDeck(d.id),
+    onSuccess: () => { onReset(); qc.invalidateQueries({ queryKey: ['course-content', Number(courseId)] }) },
+  })
 
-  if (deck.isLoading || !queue) return deck.error ? <ErrorBox error={deck.error} /> : <PageLoader />
-  const d = deck.data!
   const card = queue[i]
   const done = i >= queue.length
   const mastered = d.cards.filter((c) => c.box >= 3).length
@@ -75,7 +83,7 @@ export default function FlashcardStudy() {
       <Warnings items={d.warnings} />
       <div className="flex gap-2" role="tablist" aria-label="Study mode">
         {(['due', 'all'] as const).map((m) => (
-          <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={`rounded-full px-4 py-1.5 text-sm font-semibold ${mode === m ? 'bg-brand-600 text-white' : 'bg-slate-200/70 dark:bg-slate-800'}`}>{m === 'due' ? `Due (${dueCount})` : `All (${d.cards.length})`}</button>
+          <button key={m} role="tab" aria-selected={mode === m} onClick={() => onModeChange(m)} className={`rounded-full px-4 py-1.5 text-sm font-semibold ${mode === m ? 'bg-brand-600 text-white' : 'bg-slate-200/70 dark:bg-slate-800'}`}>{m === 'due' ? `Due (${dueCount})` : `All (${d.cards.length})`}</button>
         ))}
         {!done && <button className="btn-ghost ml-auto !py-1.5" onClick={shuffle}><Shuffle className="h-4 w-4" /> Shuffle</button>}
       </div>
@@ -86,7 +94,7 @@ export default function FlashcardStudy() {
           <h2 className="text-xl font-bold">{queue.length === 0 ? 'Nothing due right now' : 'Session complete!'}</h2>
           <p className="text-slate-500">{queue.length === 0 ? 'Come back later, or study the whole deck.' : `You knew ${known} card${known === 1 ? '' : 's'}. Missed cards come back sooner.`}</p>
           <div className="flex gap-2">
-            {mode === 'due' && <button className="btn-primary" onClick={() => setMode('all')}>Study all cards</button>}
+            {mode === 'due' && <button className="btn-primary" onClick={() => onModeChange('all')}>Study all cards</button>}
             <button className="btn-outline" onClick={() => reset.mutate()}><RotateCcw className="h-4 w-4" /> Reset progress</button>
           </div>
         </div>
