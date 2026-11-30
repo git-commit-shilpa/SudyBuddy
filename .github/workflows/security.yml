@@ -41,3 +41,10 @@ jobs:
       # Allowlist needs: aquasecurity/trivy-action@<this sha> and its nested aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with: { image-ref: studybuddy:scan, severity: "HIGH,CRITICAL", exit-code: "1", ignore-unfixed: true }
+      # THROW-AWAY EXPERIMENT (never merged): same image, ignore-unfixed OFF, report only
+      - name: Trivy impact A - HIGH,CRITICAL, ignore-unfixed false (report only)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with: { image-ref: studybuddy:scan, severity: "HIGH,CRITICAL", exit-code: "0", ignore-unfixed: false, format: table }
+      - name: Trivy impact B - all severities, ignore-unfixed false (report only)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with: { image-ref: studybuddy:scan, severity: "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL", exit-code: "0", ignore-unfixed: false, format: table }
