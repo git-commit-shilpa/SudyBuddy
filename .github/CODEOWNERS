@@ -1,0 +1,17 @@
+# Default owner for the entire repository
+* @git-commit-shilpa
+
+# Backend code
+/backend/ @git-commit-shilpa
+
+# Frontend code
+/frontend/ @git-commit-shilpa
+
+# GitHub workflows and security configurations
+/.github/ @git-commit-shilpa
+
+# Security policy
+/SECURITY.md @git-commit-shilpa
+
+# Documentation
+/docs/ @git-commit-shilpa
