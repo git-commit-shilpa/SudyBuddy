@@ -13,7 +13,7 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - uses: actions/setup-node@v4
@@ -29,7 +29,7 @@ jobs:
   image-scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build --pull --no-cache -t studybuddy:scan .   # fresh base + packages, never a stale cached layer
       - name: Verify libzstd1 is patched (CVE-2026-124851, fixed in 1.5.7+dfsg-1+deb13u1)
         run: |
