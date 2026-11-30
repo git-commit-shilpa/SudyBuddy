@@ -1,0 +1,91 @@
+# Dependency updates
+
+How Dependabot PRs are handled in StudyBuddy and why. Related: `.github/dependabot.yml`, `docs/SECURITY_DASHBOARD.md`.
+
+## Handling a Dependabot PR
+
+| Ecosystem | What to do |
+|---|---|
+| github-actions | One grouped PR per week. Check the workflows still pass, merge. Actions must be GitHub-owned or on the repository allowlist (Settings, Actions, General). |
+| npm (`/frontend`) | Grouped: `react*`, ESLint tooling, and minor/patch. Run lint, typecheck, test, build with Node 22 (as CI does). Majors (react, vite, vitest, react-router, tailwind) need a full run. |
+| pip (`/backend`) | Dependabot edits `pyproject.toml` only. **Run `pixi lock` on the PR branch and commit `pixi.lock`**; until then `dependency-sync` (`pixi install --locked`) fails. Then run the backend tests. |
+| docker | Check the web build stage and that the Node version matches CI/Pixi (see Holds). |
+
+### Refreshing `pixi.lock` for a Dependabot pip PR
+
+```
+git fetch origin && git checkout dependabot/pip/backend/<branch>
+pixi lock                       # re-resolves; for a pure bound change this keeps installed versions (1-line diff)
+pixi update --no-install <pkg>  # only if you also want the package to move to the newest allowed version
+pixi install --locked && pixi run test-backend && pixi run lint-backend
+git add pixi.lock && git commit && git push
+```
+
+Verified on this repository: widening `pypdf<7` to `<8` and running `pixi lock` changed one line of `pixi.lock` and left
+pypdf at 6.21.4. Upgrading is a separate, deliberate `pixi update pypdf` (6.21.4 to 7.2.0).
+
+On Windows `pixi` can fail to switch an environment between two lock states ("Access is denied" while removing a
+package's `licenses` folder). Delete the stale package folders under `.pixi/envs/default/Lib/site-packages` and run
+`pixi install` again.
+
+## Automating `pixi.lock`: investigation and decision
+
+Goal: refresh the lock for Dependabot pip PRs without granting workflows broad write permission.
+
+| Option | Needs | Problem |
+|---|---|---|
+| Workflow on the Dependabot PR runs `pixi lock` and pushes a commit | `contents: write` | Workflows started by Dependabot get a read-only token. A commit pushed with `GITHUB_TOKEN` does not trigger other workflows, so the new commit would have no CI. |
+| Same, via `pull_request_target` | write token | Runs with base-repo privileges next to PR-controlled files; the classic "pwn request" shape. `actions/checkout@v7` also blocks fork checkouts there. |
+| Scheduled/dispatch workflow that runs `pixi lock` and opens a PR | `contents: write`, `pull-requests: write` | This repository has "Allow GitHub Actions to create and approve pull requests" **disabled**, and PRs opened with `GITHUB_TOKEN` do not start CI either. Would need a PAT or GitHub App. |
+| Weaken CI (drop `locked: true`) | none | Removes the guarantee that `pixi.lock` matches `pyproject.toml`. **Rejected.** |
+| Human/agent runs `pixi lock` on the PR branch (above) | none | One extra commit per Python PR. |
+
+**Decision: keep CI read-only and do the lock refresh by hand** (a one-line change for bound-only PRs). The failing
+`dependency-sync` check is the safety net: an unrefreshed lock cannot be merged unnoticed. If the volume of Python PRs
+grows, the next step would be a dedicated GitHub App or fine-grained token limited to `contents: write` on `dependabot/*`
+branches, stored as an Actions secret; that is a conscious permission grant and was not made here.
+
+The python group in `dependabot.yml` already batches minor/patch bumps into one PR, so there is usually one lock refresh
+per week.
+
+## Dependabot configuration review
+
+| Setting | Choice | Reason |
+|---|---|---|
+| Frequency | weekly (Monday) for all ecosystems, unchanged | Enough for a small project; security updates are not tied to the schedule. |
+| `cooldown` (pip, npm) | 3 days default, 14 days for majors | Newly published releases (including compromised ones) get a few days to be noticed. Applies to version updates only, never to security updates (per GitHub's options reference). |
+| github-actions group `actions` | all actions in one PR | Separate PRs edit adjacent lines in the same workflows and conflict after every merge. |
+| npm groups `react`, `eslint-tooling`, `npm-minor-patch` | related packages together | A lone `react` or `@types/react` bump fails npm peer checks; ESLint 10 needs `@eslint/js` and `eslint-plugin-react-hooks` 7. A package joins the first matching group. |
+| pip group `python-minor-patch` | unchanged | |
+| `ignore` for `av` majors | `update-types: [version-update:semver-major]` | See below. |
+
+### PyAV guard (and what it does not touch)
+
+`av` is declared `>=13,<18` and Dependabot is told not to propose major bumps: faster-whisper 1.2.1 (latest) passes
+`metadata_errors=` to `av.open`, which PyAV 19 removed, so transcription breaks at run time. Three independent layers:
+
+1. `pyproject.toml` cap `av<18`.
+2. `ignore` rule in `dependabot.yml` for **major version updates only**.
+3. `tests/test_audio_pipeline.py` runs the real decoder, so any attempt to raise the cap fails CI (verified: 5 of 6 tests fail with PyAV 19.0.2).
+
+Security monitoring: Dependabot **alerts** come from the advisory database and do not depend on `dependabot.yml`;
+the security dashboard keeps counting them. The `ignore` rule uses `update-types` (not `versions`) because GitHub
+documents `update-types` as affecting version updates. GitHub's documentation was only partly verifiable here (the
+`ignore` section could not be read verbatim), so if an advisory ever lands for `av`, confirm a security-update PR is
+opened or that the dashboard shows the alert, and lift the rule if needed.
+
+Remove the rule when faster-whisper releases support for the newer PyAV and the live transcription test
+(`STUDYBUDDY_LIVE_WHISPER=1`) passes.
+
+## Holds
+
+| PR | Why held | Exit criterion |
+|---|---|---|
+| Docker `node:22-alpine` to `26-alpine` | CI and Pixi test on Node 22 while the image would build on Node 26 | Decide the Node version once (Pixi `nodejs`, CI `node-version`, Dockerfile) and move them together. |
+| `av` 19 | faster-whisper incompatibility (above) | faster-whisper supports PyAV 19. |
+| `tailwindcss` 4 | Needs the `@tailwindcss/postcss` plugin, CSS entry and config migration; there are no visual regression tests | A dedicated migration PR with a manual UI review. |
+
+## Repository hygiene note
+
+`frontend/tsconfig.tsbuildinfo` is tracked in git although it is a build artifact; every `tsc -b` run modifies it.
+Consider removing it from the index and adding it to `.gitignore`.
