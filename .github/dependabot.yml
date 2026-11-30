@@ -4,23 +4,43 @@ updates:
     directory: /backend
     schedule: { interval: weekly, day: monday }
     labels: [dependencies, python]
+    # Dependabot cannot update pixi.lock, so every pip PR needs `pixi lock` (see docs/DEPENDENCY_UPDATES.md).
+    cooldown: { default-days: 3, semver-major-days: 14 }   # version updates only; security updates are never delayed
     groups:
       python-minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # PyAV 18+ is held back: faster-whisper (latest 1.2.1) calls av.open(metadata_errors=...), which PyAV 19 removed, so
+      # transcription breaks at run time (tests/test_audio_pipeline.py catches it). Remove this once faster-whisper supports it.
+      # `update-types` limits the rule to *version* updates: Dependabot alerts and security updates for av are not affected.
+      - dependency-name: av
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /frontend
     schedule: { interval: weekly, day: monday }
     labels: [dependencies, javascript]
+    cooldown: { default-days: 3, semver-major-days: 14 }
+    # A dependency joins the first group that matches it. Related packages must move together (a lone react or
+    # @types/react bump fails npm peer checks), so they are grouped; everything else keeps the minor/patch group.
     groups:
+      react:
+        patterns: [react, react-dom, "@types/react", "@types/react-dom"]
+      eslint-tooling:
+        patterns: [eslint, "@eslint/*", "eslint-plugin-*", typescript-eslint, globals]
       npm-minor-patch:
         update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly, day: monday }
     labels: [dependencies, ci]
+    # One PR for all actions: separate PRs edit adjacent lines in the same workflows and conflict after each merge.
+    groups:
+      actions:
+        patterns: ["*"]
   - package-ecosystem: docker
     directory: /
     schedule: { interval: weekly, day: monday }
     labels: [dependencies, docker]
 # Dependabot has no native Pixi support: Python dependencies are declared once in backend/pyproject.toml
-# (which Dependabot reads) and pixi.lock is refreshed by the "Refresh pixi.lock" job / `pixi install`.
+# (which Dependabot reads). pixi.lock is NOT refreshed automatically: run `pixi lock` on the PR branch
+# and commit pixi.lock (CI's dependency-sync fails until then). Details: docs/DEPENDENCY_UPDATES.md

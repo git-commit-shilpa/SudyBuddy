@@ -21,7 +21,7 @@ dependencies = [
   "python-multipart>=0.0.18,<1",
   "pillow>=13.0,<14",
   "faster-whisper>=1.1,<2",
-  "av>=13,<18",
+  "av>=13,<18",  # keep <18: faster-whisper 1.x breaks on PyAV 19 (docs/DEPENDENCY_UPDATES.md)
 ]
 
 [project.optional-dependencies]
