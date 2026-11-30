@@ -102,3 +102,90 @@ describe('FlashcardStudy session', () => {
     expect(await screen.findByText('1 / 2')).toBeInTheDocument()
   })
 })
+
+// A tiny stateful "server": reviews change the stored cards, and api.deck always returns the stored state, like the
+// real backend. Rendering twice with fresh QueryClients simulates a full page reload.
+function fakeServer(cards: Card[]) {
+  const stored = cards.map((c) => ({ ...c }))
+  const deckSpy = vi.spyOn(api, 'deck').mockImplementation(async () => deck(stored.map((c) => ({ ...c }))))
+  const reviewSpy = vi.spyOn(api, 'reviewCard').mockImplementation(async (cid, known) => {
+    const c = stored.find((x) => x.id === cid)!
+    c.reviews += 1
+    c.box = known ? c.box + 2 : 1 // box >= 3 counts as mastered
+    c.due_on = known ? FUTURE : PAST
+    return { ...c }
+  })
+  return { deckSpy, reviewSpy }
+}
+
+function mount() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={['/courses/1/decks/5']}>
+        <Routes><Route path="courses/:courseId/decks/:id" element={<FlashcardStudy />} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+describe('FlashcardStudy header counts reflect completed reviews', () => {
+  it('updates "due today", "mastered" and the Due tab as cards are reviewed', async () => {
+    const user = userEvent.setup()
+    fakeServer([card(1, PAST), card(2, PAST), card(3, PAST)])
+    mount()
+    expect(await screen.findByText(/3 cards · 3 due today · 0 mastered/)).toBeInTheDocument()
+    await flipAndRate(user, /i knew it/i)
+    expect(await screen.findByText(/3 cards · 2 due today · 1 mastered/)).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Due (2)' })).toBeInTheDocument()
+    await flipAndRate(user, /i knew it/i)
+    expect(await screen.findByText(/3 cards · 1 due today · 2 mastered/)).toBeInTheDocument()
+  })
+
+  it('a missed card stays due, and the session position and queue are not reset by the refresh', async () => {
+    const user = userEvent.setup()
+    const { deckSpy } = fakeServer([card(1, PAST), card(2, PAST)])
+    mount()
+    expect(await screen.findByText('1 / 2')).toBeInTheDocument()
+    await flipAndRate(user, /still learning/i)
+    expect(await screen.findByText('2 / 3')).toBeInTheDocument() // card 1 re-queued, we moved on
+    await waitFor(() => expect(deckSpy.mock.calls.length).toBeGreaterThan(1)) // the deck was refetched
+    expect(screen.getByText(/2 cards · 2 due today · 0 mastered/)).toBeInTheDocument()
+    expect(screen.getByText('2 / 3')).toBeInTheDocument() // refetch did not restart the session
+    expect(screen.getByText('Q2')).toBeInTheDocument()
+  })
+
+  it('refetches the deck after a review so the server stays the source of truth', async () => {
+    const user = userEvent.setup()
+    const { deckSpy } = fakeServer([card(1, PAST), card(2, PAST)])
+    mount()
+    await screen.findByText('1 / 2')
+    const before = deckSpy.mock.calls.length
+    await flipAndRate(user, /i knew it/i)
+    await waitFor(() => expect(deckSpy.mock.calls.length).toBeGreaterThan(before))
+  })
+
+  it('shows the persisted counts after a reload (fresh cache, same server state)', async () => {
+    const user = userEvent.setup()
+    fakeServer([card(1, PAST), card(2, PAST)])
+    const first = mount()
+    await screen.findByText('1 / 2')
+    await flipAndRate(user, /i knew it/i)
+    expect(await screen.findByText(/2 cards · 1 due today · 1 mastered/)).toBeInTheDocument()
+    first.unmount()
+    mount() // "reload": new QueryClient, nothing cached
+    expect(await screen.findByText(/2 cards · 1 due today · 1 mastered/)).toBeInTheDocument()
+    expect(screen.getByText('1 / 1')).toBeInTheDocument() // only the still-due card is queued
+  })
+
+  it('still resets through the API and refreshes the counts', async () => {
+    const user = userEvent.setup()
+    fakeServer([card(1, PAST)])
+    vi.spyOn(api, 'resetDeck').mockResolvedValue({ ok: true })
+    mount()
+    await screen.findByText('1 / 1')
+    await flipAndRate(user, /i knew it/i)
+    expect(await screen.findByText('Session complete!')).toBeInTheDocument()
+    expect(screen.getByText(/1 cards · 0 due today · 1 mastered/)).toBeInTheDocument()
+  })
+})
