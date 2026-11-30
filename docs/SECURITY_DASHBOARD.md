@@ -46,7 +46,11 @@ Notes:
 - Endpoints used: `GET /repos/{owner}/{repo}/dependabot/alerts` and `GET /repos/{owner}/{repo}/secret-scanning/alerts`.
 - The secret-scanning API returns the leaked secret in its `secret` field. The script only counts alerts and never reads
   that field, but the token itself can read it, so treat the token as sensitive and keep it scoped to this one repo.
-- Secrets are not passed to workflows triggered by pull requests from forks, so those runs show the two rows as UNAVAILABLE.
+- **Trusted contexts only:** the workflow passes the secret solely to `schedule` / `workflow_dispatch` runs on the default branch.
+  Pull-request runs (including same-repo PRs, which execute their own copy of the workflow and script) and manual runs
+  from other branches never receive it, so those runs show the two rows as UNAVAILABLE. To see the numbers, run the
+  workflow manually from `main` (Actions → Security dashboard → Run workflow) or wait for the weekly run.
+- GitHub masks the secret in logs (`***`); the script never prints it and reports only HTTP status codes on errors.
 - If the token expires or loses access, the rows return to UNAVAILABLE (HTTP 401/403) rather than silently showing zero.
 
 ## Required GitHub Actions allowlist entries

@@ -169,7 +169,7 @@ def code_scanning(gh: GitHub, repo: str, branch: str, tool: str) -> tuple[Result
 def alerts_by_severity(gh: GitHub, repo: str, kind: str, token: str | None) -> Result:
     """Dependabot / secret-scanning alerts. Values are only counted; bodies are discarded unread."""
     if not token:
-        return unavailable("workflow token cannot read these alerts; set optional secret `SECURITY_ALERTS_TOKEN`")
+        return unavailable("alerts token not provided to this run (GITHUB_TOKEN cannot read these alerts; the optional secret `SECURITY_ALERTS_TOKEN` is only given to scheduled/manual runs on the default branch, see docs/SECURITY_DASHBOARD.md)")
     path = {"dependabot": "dependabot/alerts", "secret": "secret-scanning/alerts"}[kind]
     res = gh.get(f"/repos/{repo}/{path}?state=open&per_page=100", token=token, paged=True)
     if not res.ok:
