@@ -1,0 +1,40 @@
+name: Security dashboard
+# Builds a Markdown security summary (CodeQL, Dependabot, secret scanning, Scorecard, dependency review, SBOM,
+# workflow status) into the job summary and a downloadable artifact. Read-only; reports counts only.
+# Dependabot / secret-scanning alerts are not readable with GITHUB_TOKEN: add the optional repository secret
+# SECURITY_ALERTS_TOKEN (fine-grained PAT, read-only: Dependabot alerts + Secret scanning alerts) to enable them;
+# without it those rows are marked UNAVAILABLE rather than shown as zero.
+on:
+  schedule: [{ cron: "30 6 * * 1" }]     # weekly, Monday
+  workflow_dispatch:
+  pull_request:                          # only when the dashboard itself changes
+    paths:
+      - scripts/security_dashboard.py
+      - .github/workflows/security-dashboard.yml
+permissions: {}                          # nothing by default; the job opts in to the minimum below
+concurrency:
+  group: security-dashboard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read          # checkout the script
+      actions: read           # workflow runs + SBOM artifact
+      security-events: read   # CodeQL / Scorecard code-scanning alerts
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { persist-credentials: false }
+      - name: Build security dashboard
+        run: python3 scripts/security_dashboard.py --out security-dashboard   # also appends to the job summary
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SECURITY_ALERTS_TOKEN: ${{ secrets.SECURITY_ALERTS_TOKEN }}   # optional; empty if unset
+      - uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # v4.6.1
+        with:
+          name: security-dashboard
+          path: security-dashboard/security-dashboard.md
+          if-no-files-found: error
+          retention-days: 30

@@ -4,8 +4,7 @@ on:
   pull_request:
   schedule: [{ cron: "0 6 * * 1" }]
 permissions:
-  contents: read
-  security-events: write
+  contents: read   # default for every job; only codeql below needs more
 
 jobs:
   audit:
@@ -26,6 +25,9 @@ jobs:
 
   codeql:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # upload CodeQL results (the only job that needs it)
     strategy:
       matrix: { language: [python, javascript-typescript] }
     steps:
