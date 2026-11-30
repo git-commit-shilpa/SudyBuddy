@@ -26,9 +26,12 @@ export function FlipCard({ card, flipped, onFlip }: { card: Card; flipped: boole
   )
 }
 
+// One place for the cache key, so the page that reads the deck and the mutations that change it always agree.
+const deckKey = (id: number | string | undefined) => ['deck', String(Number(id))] as const
+
 export default function FlashcardStudy() {
   const { courseId, id } = useParams()
-  const deck = useQuery({ queryKey: ['deck', id], queryFn: () => api.deck(Number(id)) })
+  const deck = useQuery({ queryKey: deckKey(id), queryFn: () => api.deck(Number(id)) })
   const [mode, setMode] = useState<'due' | 'all'>('due')
 
   if (deck.isLoading || !deck.data) return deck.error ? <ErrorBox error={deck.error} /> : <PageLoader />
@@ -56,7 +59,14 @@ function StudySession({ deck: d, courseId, mode, onModeChange, onReset }: {
 
   const review = useMutation({
     mutationFn: ({ cid, ok }: { cid: number; ok: boolean }) => api.reviewCard(cid, ok),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['course-content', Number(courseId)] }),
+    onSuccess: (updated) => {
+      // The header counts ("due today", "mastered", the Due tab) are derived from this deck's cache entry, so
+      // write the reviewed card into it now (instant), then refetch so the server stays the source of truth.
+      // The session is keyed on mode / deck id / card count, none of which change here, so the queue is kept.
+      qc.setQueryData<Deck>(deckKey(d.id), (old) => old && { ...old, cards: old.cards.map((c) => (c.id === updated.id ? updated : c)) })
+      qc.invalidateQueries({ queryKey: deckKey(d.id) })
+      qc.invalidateQueries({ queryKey: ['course-content', Number(courseId)] })
+    },
   })
   const reset = useMutation({
     mutationFn: () => api.resetDeck(d.id),
