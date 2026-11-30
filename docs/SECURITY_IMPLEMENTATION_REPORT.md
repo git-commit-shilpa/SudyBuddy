@@ -22,7 +22,7 @@ not restate the blog's text.
 | 7 | CycloneDX SBOM | `sbom.yml` + `scripts/sbom.py` (`pixi run sbom`): CycloneDX 1.6 JSON for the Pixi-managed Python env (85 components) and the npm lockfile (390, as of `main` @ `7a84717`), schema-validated, uploaded as artifact `sbom-cyclonedx`. | ✅ |
 | 8 | OpenSSF Scorecard | `scorecard.yml` (weekly + on push), results go to code scanning. | ✅ running; **26 open findings** |
 | 9 | Least-privilege `GITHUB_TOKEN` at workflow and job level | See section 3. Repository default is read-only. | ✅ with one justified write scope |
-| 10 | Dependency review | `dependency-review.yml` on PRs to `main`. | ✅ runs; **does not block** (no `fail-on-severity` set) |
+| 10 | Dependency review | `dependency-review.yml` on PRs to `main`. | ✅ runs; fails a PR that adds a known-vulnerable dependency (action default `fail-on-severity: low`), but the ruleset does not require the check, so it does not block a merge |
 | 11 | Incident response planning | `docs/INCIDENT_RESPONSE.md` (added by the owner). | ✅ present; content not reviewed here |
 | 12 | Shared security dashboards | `security-dashboard.yml` + `scripts/security_dashboard.py`: job summary + `security-dashboard` artifact; counts only; unavailable metrics marked, never zero. Docs: `docs/SECURITY_DASHBOARD.md`. | ✅ verified from `main` |
 
@@ -90,10 +90,12 @@ report-only run with `ignore-unfixed: false` and no failure exit code, and revie
 
 ## 7. Remaining limitations
 
+Manual GitHub settings, the recommended required status checks, Scorecard details, the Trivy `ignore-unfixed` measurement and the action SHA verification are in [`SECURITY_SETTINGS.md`](SECURITY_SETTINGS.md).
+
 1. **CodeQL: 1 open medium alert** (`py/stack-trace-exposure`, `backend/app/routers/core.py`). Not changed here; needs a code fix and review.
 2. **Scorecard: 26 open findings** (3 high, 21 medium, 2 low): Pinned-Dependencies ×19 (workflow tags in `ci.yml`/`security.yml`/`dependency-review.yml`, Docker base images by tag, pip installs without hashes), Code-Review (0 approvals required, 0/9 reviewed), Branch-Protection (Scorecard cannot fully see rulesets without an elevated token), Maintained (repo is new), CII-Best-Practices, Fuzzing, License, Security-Policy (4/10).
 3. **No required status checks** in the ruleset, and 0 required approvals: the green checks are advisory and do not block merges. Code-owner review is not required.
-4. **Dependency review does not block** merges (no `fail-on-severity`); it only reports and comments on PRs.
+4. **Dependency review is not a required check**, so its failure does not block a merge. (An earlier version of this report said the action never fails; that was wrong: its default `fail-on-severity` is `low`.)
 5. Allowlist entry `aquasecurity/trivy-action@*` is broader than needed; the pinned SHA is also listed, so the wildcard could be removed.
 6. **SBOM scope:** includes dev dependencies; excludes conda-level packages (Python/Node themselves) and the container image's OS packages; not signed, attested or attached to releases.
 7. **Dashboard:** weekly/manual only; PR runs mark Dependabot and secret scanning UNAVAILABLE by design; Dependency review shows "no runs on main" in the workflow table because it only runs on PRs. `SECURITY_ALERTS_TOKEN` is a PAT that expires and must be renewed (rows revert to UNAVAILABLE, not zero).

@@ -1,0 +1,134 @@
+# Repository security settings and manual changes
+
+Companion to `SECURITY_IMPLEMENTATION_REPORT.md`. Everything here was measured on `main` on 2026-11-30. Items marked
+**Manual** cannot be changed from a pull request: they are GitHub settings only the repository owner can change.
+
+## 1. Mandatory status checks for the `main` ruleset
+
+Current ruleset ("Main Branch Ruleset", applies to the default branch, no bypass actors): blocks deletion and force
+pushes, requires a pull request with **0 approvals** and resolved review threads. It has **no required status checks**,
+so a PR can be merged while red. This is the single most useful change (it is also what OpenSSF Scorecard's
+Branch-Protection finding says: "no status checks found to merge onto branch 'main'").
+
+### Recommended required checks (exact names as GitHub reports them)
+
+| Check | Workflow | Why it should block a merge |
+|---|---|---|
+| `backend (ubuntu-latest)` | CI | Backend tests + ruff. |
+| `backend (windows-latest)` | CI | Windows is a first-class target. |
+| `frontend` | CI | Lint, typecheck, tests, build. |
+| `dependency-sync` | CI | `pixi.lock` / `package-lock.json` consistency with the manifests. |
+| `docker` | CI | The image must build. |
+| `audit` | Security | pip-audit, `npm audit --audit-level=high`, Bandit. |
+| `image-scan` | Security | Trivy (HIGH/CRITICAL, fixable) plus the libzstd1 version gate. |
+| `dependency-review` | Dependency review | Fails a PR that introduces a known-vulnerable dependency (the action's default `fail-on-severity` is `low`, documented in its README at the pinned commit). Without the ruleset requiring it, that failure does not stop a merge. |
+| `Analyze (python)`, `Analyze (javascript-typescript)`, `Analyze (actions)` | CodeQL (default setup) | The analyses must complete. |
+
+Optional: `sbom` (informational; fails only if generation breaks). Do **not** require `CodeQL` as a status check; use the
+"Require code scanning results" rule below instead, which is what gates *new alerts*.
+
+Why these are safe to require: no workflow uses path filters, and all of the above run on every pull request
+(including Dependabot's), so a required check can never be "missing" and block a PR forever. The names above are the
+job names; GitHub matches a required check by that name, so renaming a job silently unprotects it.
+
+### Manual steps (Settings > Rules > Rulesets > Main Branch Ruleset)
+
+1. **Require status checks to pass**: add the checks in the table.
+   Optional: *Require branches to be up to date before merging* (stricter, but every merge forces a re-sync and a
+   fresh CI run for every other open PR; I did that by hand for each PR in the Dependabot work and it is slow).
+2. **Require code scanning results**: tool `CodeQL`, security alerts threshold `High or higher`, alerts threshold
+   `Errors` (blocks a PR that introduces a new serious alert).
+3. Keep *Block force pushes* and *Restrict deletions* as they are.
+
+### Decisions only the owner can make
+
+| Setting | Effect | Trade-off for a one-person repository |
+|---|---|---|
+| Required approvals = 1 (Scorecard: Code-Review, Branch-Protection "does not require approvers") | Scorecard score improves | GitHub never lets an author approve their own PR, so the only maintainer could not merge anything. Needs a second reviewer or a bypass actor for the owner. Leave at 0 until there is a second maintainer. |
+| Require review from Code Owners | `.github/CODEOWNERS` becomes enforceable | Same self-approval problem. |
+| Dismiss stale approvals on new commits; require approval of the most recent push | Scorecard Branch-Protection items | Only meaningful once approvals are required. |
+| Add the owner as a *bypass actor* (pull requests only) | Lets the owner merge in an emergency | Weakens the rule on purpose; use only with required approvals on. |
+| Add a `LICENSE` file | Fixes Scorecard "License" | Choosing a licence is a legal decision, not made here. |
+| Remove `github/dependency-review-action@*` from the Actions allowlist | Smaller allowlist | The workflow uses `actions/dependency-review-action`, which is GitHub-owned and already allowed, so this entry is unused. |
+| Remove `aquasecurity/trivy-action@*` from the allowlist | Only the pinned SHA `ed142fd0...` can run | Future Trivy bumps then need an allowlist edit first, which is a reasonable gate for a security tool. The SHA entry (and nested `aquasecurity/setup-trivy@3fb12ec1...`) must stay. |
+| Turn on *Private vulnerability reporting* (Settings > Code security) | Gives `SECURITY.md` a working reporting channel (Scorecard Security-Policy is 4/10) | None. |
+
+## 2. OpenSSF Scorecard: the three "high" findings
+
+| Finding | Score | State | What it takes |
+|---|---|---|---|
+| **Branch-Protection** | 3 | Partly fixable | Required status checks (section 1) are the part that is not a trade-off. The approver, code-owner, stale-review and last-push items need a second maintainer. Scorecard also cannot fully read rulesets without an elevated token. |
+| **Code-Review** | 0 | Not fixable alone | It counts changesets approved by someone other than the author (0 of 7 recent). Needs a second reviewer. |
+| **Maintained** | 0 | Time only | "Repository was created in the last 90 days". Clears by itself with regular commits and activity. |
+
+The remaining Scorecard findings: Fuzzing (none; would need a fuzz target, e.g. for the PDF/PPTX/DOCX parsers),
+CII-Best-Practices (apply for a badge), License (above), Security-Policy (above), and Pinned-Dependencies (next section).
+
+## 3. Pinned dependencies
+
+Pinned-Dependencies had 19 findings. This change resolves **16** (14 workflow action references and 2 Docker base images).
+
+* **Actions:** every `uses:` now references a full 40-character commit SHA with the version in a trailing comment.
+  Dependabot's `github-actions` ecosystem updates both the SHA and the comment, so pinning does not freeze them.
+  Each pin is the commit the previous tag pointed to (no version change). Nothing is pinned to a branch.
+* **Docker:** `FROM node:22-alpine@sha256:...` and `FROM python:3.12-slim@sha256:...` (tag kept for readability; the
+  digest is what is used). Dependabot's `docker` ecosystem updates digests. Base-image patches now arrive as Dependabot
+  PRs instead of being picked up silently by a moving tag; the Dockerfile still upgrades `libzstd1` explicitly and CI
+  still builds with `--pull --no-cache` and fails if `libzstd1` is older than the fix.
+* **Not resolved (3):** `pip install -e backend[dev]` in `ci.yml` and `security.yml`, and `pip install ./backend` in the
+  Dockerfile. Hash-pinning needs a second, generated, hashed requirements lockfile next to `pixi.lock`, which conflicts
+  with the project rule that Python dependencies live only in `backend/pyproject.toml` (with upper bounds) and
+  `pixi.lock`. Practical alternatives, none done here: run the CI jobs through `pixi install --locked` (hashes come from
+  `pixi.lock`), or generate a hashed requirements file for the Docker image only.
+
+### Action SHA verification
+
+Each SHA below was resolved (and, for pre-existing pins, cross-checked) through the GitHub API against the official
+repository; for a pre-existing pin, "verified" means the commit exists in that repository **and** the tag named in the
+comment points at exactly that commit.
+
+| Action | Pinned commit | Version | How it was checked |
+|---|---|---|---|
+| `actions/checkout` | `3d3c42e5aac5ba805825da76410c181273ba90b1` | v7.0.1 (= `v7`) | Tag `v7` and `v7.0.1` resolve to this commit |
+| `actions/setup-python` | `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0` | v7.1.0 (= `v7`) | Tag resolves to this commit |
+| `actions/setup-node` | `949feb2413d6458794dcd2491c4babbbce0c15c1` | v7.1.0 (= `v7`) | Tag resolves to this commit |
+| `actions/dependency-review-action` | `2031cfc080254a8a887f58cffee85186f0e49e48` | v4.9.0 | `v4` is a *branch* here; its head equals tag `v4.9.0` |
+| `actions/upload-artifact` | `4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1` | v4.6.1 | Existing pin verified |
+| `prefix-dev/setup-pixi` | `9936258fee697aff89b3fed6ca1f80a382ef694e` | v0.11.3 | Tag resolves to this commit; existing pin verified |
+| `github/codeql-action` (`upload-sarif`) | `915412ff23e8b7659517e607487dbeae018f2934` | v4.39.5 (= `v4`) | Tag resolves to this commit |
+| `ossf/scorecard-action` | `f49aabe0b5af0936a0987cfb85d86b75731b0186` | v2.4.1 | Existing pin verified |
+| `aquasecurity/trivy-action` | `ed142fd0673e97e23eac54620cfb913e5ce36c25` | v0.36.0 | Existing pin verified |
+
+Limits: this proves the commit is in the official repository and carries the stated tag. It does not prove the code at
+that commit is free of defects, and a repository owner who is compromised can still publish a bad release, which is why
+Dependabot version PRs for these actions still need a look before merging.
+
+## 4. Trivy `ignore-unfixed`
+
+Setting today: `severity: HIGH,CRITICAL`, `exit-code: 1`, `ignore-unfixed: true`. Measured by running the same image
+(built from the current Dockerfile, Debian 13.8) with `ignore-unfixed: false` in report-only mode (a throw-away PR,
+closed; nothing was merged or changed on `main`):
+
+| Scan | Debian OS packages | Python packages |
+|---|---:|---:|
+| Current gate (HIGH,CRITICAL, unfixed ignored) | **0** | 0 |
+| HIGH,CRITICAL, unfixed **included** | **53 HIGH, 0 CRITICAL** | 0 |
+| All severities, unfixed included | 228 (15 unknown, 81 low, 79 medium, 53 high) | 6 (1 low, 5 medium, all in `pip` 25.0.1) |
+
+What the 53 HIGH findings are: about 20 packages of the Debian base image (the util-linux family: `bsdutils`, `mount`,
+`login`, `libmount1`, `libblkid1`, `libuuid1`, ...; plus `ncurses`, `libsqlite3-0`, `libsystemd0`, `libudev1`, `libacl1`,
+`openssl`, `perl-base`). All have an empty "Fixed Version": 45 have Debian status `affected` (no fix released) and 7 are
+`fix_deferred` (Debian chose to postpone the fix).
+
+Impact of turning `ignore-unfixed` off:
+
+* The `image-scan` job would fail on every run, on every PR, until Debian ships fixes. Nothing in this repository can fix
+  them (the Dockerfile already upgrades what has a fix), so a permanently red required check would be ignored or removed.
+* It would not make the image safer; it would make the gate noisy. The ignored findings are real, though: a green scan
+  does not mean the image has no HIGH issues.
+* Findings below HIGH (MEDIUM and LOW) are not gated either way.
+
+Recommendation (not applied, it is a policy decision): keep `ignore-unfixed: true` for the gate, and add a **report-only**
+weekly job with `ignore-unfixed: false` that uploads the table as an artifact, so unfixed HIGH issues stay visible
+without blocking merges. Separately, `pip` 25.0.1 in the base image has fixed MEDIUM CVEs (fixed in 25.3 to 26.2);
+upgrading `pip` in the Dockerfile is a small change worth making, but it is outside this change.
