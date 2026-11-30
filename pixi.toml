@@ -6,7 +6,7 @@ version = "0.1.0"
 
 [dependencies]
 python = "3.12.*"
-nodejs = ">=20,<23"
+nodejs = ">=22.22.2,<23"
 
 # Single source of truth for Python dependencies is backend/pyproject.toml.
 # Pixi resolves them (and pins them in pixi.lock) through this editable install.
