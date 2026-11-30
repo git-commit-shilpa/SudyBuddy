@@ -1,0 +1,33 @@
+name: SBOM
+# Generates CycloneDX SBOMs (backend = Pixi-managed Python env, frontend = npm lockfile), validates them and
+# uploads both as workflow artifacts. Only GitHub-owned actions and prefix-dev/setup-pixi are used, matching the
+# repository's allowed-actions list.
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read   # least privilege: the job only reads the repo; artifact upload needs no token scope
+concurrency:
+  group: sbom-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sbom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { persist-credentials: false }
+      - uses: prefix-dev/setup-pixi@ba3bb36eb2066252b2363392b7739741bb777659 # v0.8.1
+        with: { locked: true }          # exact environment from pixi.lock (fails if out of date)
+      - name: Generate and validate SBOMs
+        run: pixi run sbom
+      - uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # v4.6.1
+        with:
+          name: sbom-cyclonedx
+          path: |
+            sbom/backend.cdx.json
+            sbom/frontend.cdx.json
+          if-no-files-found: error
+          retention-days: 90
