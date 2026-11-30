@@ -15,6 +15,10 @@ class LLMError(Exception):
     """Safe-to-display failure talking to the model."""
 
 
+# Fixed text shown to API clients when the model server can't be listed. The underlying error is logged, never returned.
+OLLAMA_UNREACHABLE = "Cannot reach Ollama. Start it (open the Ollama app or run `ollama serve`)."
+
+
 class LLM(Protocol):
     def list_models(self) -> list[dict]: ...
 
@@ -40,9 +44,7 @@ class OllamaClient:
                 r = c.get("/api/tags")
                 r.raise_for_status()
         except httpx.HTTPError as e:
-            raise LLMError(
-                "Cannot reach Ollama. Start it (open the Ollama app or run `ollama serve`)."
-            ) from e
+            raise LLMError(OLLAMA_UNREACHABLE) from e
         return [
             {"name": m["name"], "size": m.get("size", 0), "parameter_size": m.get("details", {}).get("parameter_size")}
             for m in r.json().get("models", [])

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..ai.client import LLMError, get_llm
+from ..ai.client import OLLAMA_UNREACHABLE, LLMError, get_llm
 from ..config import get_settings
 from ..db import get_db
 from ..ingestion import parsers
@@ -43,7 +43,9 @@ def ai_status(db: Session = Depends(get_db)):
     try:
         models = get_llm().list_models()
     except LLMError as e:
-        return {"available": False, "message": str(e), "model": model, "model_installed": False, "models": [],
+        # Never echo the exception to the client: log it, return fixed text.
+        log.warning("AI status check failed: %s", e)
+        return {"available": False, "message": OLLAMA_UNREACHABLE, "model": model, "model_installed": False, "models": [],
                 "vision_model": vision, "vision_installed": False}
     names = [m["name"] for m in models]
 
@@ -75,7 +77,8 @@ def _save_model_setting(key: str, model: str, db: Session) -> dict:
     try:
         names = [m["name"] for m in get_llm().list_models()]
     except LLMError as e:
-        raise HTTPException(503, str(e)) from e
+        log.warning("Could not list models while saving a setting: %s", e)
+        raise HTTPException(503, OLLAMA_UNREACHABLE) from e
     if model not in names:
         raise HTTPException(422, f"'{model}' is not installed locally. Installed: {', '.join(names) or 'none'}.")
     body = ModelIn(model=model)
