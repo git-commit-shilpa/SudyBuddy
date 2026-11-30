@@ -246,6 +246,11 @@ def render(repo: str, branch: str, gh: GitHub, alerts_token: str | None) -> str:
 
     dates = [d for d in (cq_date, sc_date) if d]
     last_assessment = max(dates, key=parse_ts) if dates else None
+    head = gh.get(f"/repos/{repo}/branches/{branch}")
+    head_sha = head.value["commit"]["sha"][:7] if head.ok else None
+    head_note = f" (head `{head_sha}`)" if head_sha else " (head commit unavailable)"
+    triggered = os.environ.get("GITHUB_HEAD_REF") or os.environ.get("GITHUB_REF_NAME")
+    trigger_note = f" · triggered from `{triggered}`; all data below is for `{branch}`, not the triggering ref" if triggered and triggered != branch else ""
     run_url = ""
     if os.environ.get("GITHUB_SERVER_URL") and os.environ.get("GITHUB_RUN_ID"):
         run_url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
@@ -253,7 +258,9 @@ def render(repo: str, branch: str, gh: GitHub, alerts_token: str | None) -> str:
     out = [
         f"# 🛡️ Security dashboard — `{repo}`",
         "",
-        f"Generated **{now:%Y-%m-%d %H:%M UTC}** for branch `{branch}`" + (f" · [workflow run]({run_url})" if run_url else ""),
+        f"**Assessed branch:** `{branch}`{head_note}",
+        "",
+        f"Generated {now:%Y-%m-%d %H:%M UTC}{trigger_note}" + (f" · [workflow run]({run_url})" if run_url else ""),
         "",
         "> Counts only: no alert details, package names, advisory ids or secret values are included. "
         "Metrics marked ⚠️ **UNAVAILABLE** could not be read; they are *not* zero.",
