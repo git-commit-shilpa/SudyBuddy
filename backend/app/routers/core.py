@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from ..ai.client import OLLAMA_UNREACHABLE, LLMError, get_llm
 from ..config import get_settings
 from ..db import get_db
+from ..ids import Id
 from ..ingestion import parsers
 from ..models import Course, Material, Setting, Unit
 from ..services.generation import get_model
@@ -133,12 +134,12 @@ def create_course(body: CourseIn, db: Session = Depends(get_db)):
 
 
 @router.get("/courses/{cid}")
-def get_course(cid: int, db: Session = Depends(get_db)):
+def get_course(cid: Id, db: Session = Depends(get_db)):
     return course_out(db, or_404(db.get(Course, cid), "Course"))
 
 
 @router.patch("/courses/{cid}")
-def patch_course(cid: int, body: CoursePatch, db: Session = Depends(get_db)):
+def patch_course(cid: Id, body: CoursePatch, db: Session = Depends(get_db)):
     c = or_404(db.get(Course, cid), "Course")
     data = body.model_dump(exclude_unset=True, exclude={"clear_exam_date"})
     for k, v in data.items():
@@ -153,7 +154,7 @@ def patch_course(cid: int, body: CoursePatch, db: Session = Depends(get_db)):
 
 
 @router.delete("/courses/{cid}", status_code=204)
-def delete_course(cid: int, db: Session = Depends(get_db)):
+def delete_course(cid: Id, db: Session = Depends(get_db)):
     c = or_404(db.get(Course, cid), "Course")
     paths = [m.stored_path for m in c.materials]
     db.delete(c)
@@ -180,14 +181,14 @@ def _remove_file(rel: str) -> None:
 
 
 @router.get("/courses/{cid}/materials")
-def list_materials(cid: int, db: Session = Depends(get_db)):
+def list_materials(cid: Id, db: Session = Depends(get_db)):
     or_404(db.get(Course, cid), "Course")
     return [material_out(m) for m in db.scalars(
         select(Material).where(Material.course_id == cid).order_by(Material.created_at))]
 
 
 @router.post("/courses/{cid}/materials", status_code=201)
-async def upload_material(cid: int, file: UploadFile, bg: BackgroundTasks, db: Session = Depends(get_db)):
+async def upload_material(cid: Id, file: UploadFile, bg: BackgroundTasks, db: Session = Depends(get_db)):
     s = get_settings()
     or_404(db.get(Course, cid), "Course")
     limit = s.max_upload_mb * 1024 * 1024
@@ -242,7 +243,7 @@ async def upload_material(cid: int, file: UploadFile, bg: BackgroundTasks, db: S
 
 
 @router.post("/materials/{mid}/reprocess", status_code=202)
-def reprocess_material(mid: int, bg: BackgroundTasks, db: Session = Depends(get_db)):
+def reprocess_material(mid: Id, bg: BackgroundTasks, db: Session = Depends(get_db)):
     """Read the images/videos again (e.g. after installing a vision model or changing it in Settings)."""
     m = or_404(db.get(Material, mid), "Material")
     if m.status == "processing":
@@ -254,7 +255,7 @@ def reprocess_material(mid: int, bg: BackgroundTasks, db: Session = Depends(get_
 
 
 @router.get("/materials/{mid}/units")
-def material_units(mid: int, db: Session = Depends(get_db)):
+def material_units(mid: Id, db: Session = Depends(get_db)):
     m = or_404(db.get(Material, mid), "Material")
     return {"material": material_out(m), "units": [
         {"unit_no": u.unit_no, "title": u.title, "usable": u.usable, "text": u.text,
@@ -262,7 +263,7 @@ def material_units(mid: int, db: Session = Depends(get_db)):
 
 
 @router.delete("/materials/{mid}", status_code=204)
-def delete_material(mid: int, db: Session = Depends(get_db)):
+def delete_material(mid: Id, db: Session = Depends(get_db)):
     m = or_404(db.get(Material, mid), "Material")
     path = m.stored_path
     db.delete(m)
