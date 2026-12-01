@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..ids import MAX_ID, BodyId, Id
 from ..models import Attempt, Card, Course, Deck, Job, NotesSet, Plan, PlanSession, Question, Quiz
 from ..scheduler.planner import PlanError, Topic, build_plan
 from ..services import generation as gen
@@ -20,9 +21,9 @@ router = APIRouter()
 
 # ------------------------------------------------------------------ jobs
 class Selection(BaseModel):
-    material_ids: list[int] = Field(min_length=1, max_length=50)
-    unit_from: int | None = Field(default=None, ge=1)
-    unit_to: int | None = Field(default=None, ge=1)
+    material_ids: list[BodyId] = Field(min_length=1, max_length=50)
+    unit_from: int | None = Field(default=None, ge=1, le=MAX_ID)
+    unit_to: int | None = Field(default=None, ge=1, le=MAX_ID)
     title: str | None = Field(default=None, max_length=160)
     model: str | None = Field(default=None, max_length=80)
 
@@ -55,29 +56,29 @@ def _start(kind: str, cid: int, body: BaseModel, bg: BackgroundTasks, db: Sessio
 
 
 @router.post("/courses/{cid}/notes/generate", status_code=202)
-def gen_notes(cid: int, body: Selection, bg: BackgroundTasks, db: Session = Depends(get_db)):
+def gen_notes(cid: Id, body: Selection, bg: BackgroundTasks, db: Session = Depends(get_db)):
     return _start("notes", cid, body, bg, db)
 
 
 @router.post("/courses/{cid}/quizzes/generate", status_code=202)
-def gen_quiz(cid: int, body: QuizIn, bg: BackgroundTasks, db: Session = Depends(get_db)):
+def gen_quiz(cid: Id, body: QuizIn, bg: BackgroundTasks, db: Session = Depends(get_db)):
     if any(t not in gen.QUESTION_TYPES for t in body.types):
         raise HTTPException(422, "Unknown question type.")
     return _start("quiz", cid, body, bg, db)
 
 
 @router.post("/courses/{cid}/flashcards/generate", status_code=202)
-def gen_cards(cid: int, body: CardsIn, bg: BackgroundTasks, db: Session = Depends(get_db)):
+def gen_cards(cid: Id, body: CardsIn, bg: BackgroundTasks, db: Session = Depends(get_db)):
     return _start("flashcards", cid, body, bg, db)
 
 
 @router.get("/jobs/{jid}")
-def get_job(jid: int, db: Session = Depends(get_db)):
+def get_job(jid: Id, db: Session = Depends(get_db)):
     return job_out(or_404(db.get(Job, jid), "Job"))
 
 
 @router.post("/jobs/{jid}/cancel")
-def cancel_job(jid: int, db: Session = Depends(get_db)):
+def cancel_job(jid: Id, db: Session = Depends(get_db)):
     j = or_404(db.get(Job, jid), "Job")
     if j.status in ("queued", "running"):
         j.cancel_requested = True
@@ -92,14 +93,14 @@ def _delete(db: Session, model, oid: int, what: str):
 
 
 @router.get("/courses/{cid}/notes")
-def list_notes(cid: int, db: Session = Depends(get_db)):
+def list_notes(cid: Id, db: Session = Depends(get_db)):
     return [{"id": n.id, "title": n.title, "model": n.model, "created_at": n.created_at,
              "entry_count": len(n.entries), "warnings": n.warnings}
             for n in db.scalars(select(NotesSet).where(NotesSet.course_id == cid).order_by(NotesSet.created_at.desc()))]
 
 
 @router.get("/notes/{nid}")
-def get_notes(nid: int, db: Session = Depends(get_db)):
+def get_notes(nid: Id, db: Session = Depends(get_db)):
     n = or_404(db.get(NotesSet, nid), "Notes")
     return {"id": n.id, "course_id": n.course_id, "title": n.title, "model": n.model, "warnings": n.warnings,
             "created_at": n.created_at,
@@ -109,13 +110,13 @@ def get_notes(nid: int, db: Session = Depends(get_db)):
 
 
 @router.delete("/notes/{nid}", status_code=204)
-def delete_notes(nid: int, db: Session = Depends(get_db)):
+def delete_notes(nid: Id, db: Session = Depends(get_db)):
     _delete(db, NotesSet, nid, "Notes")
 
 
 # ------------------------------------------------------------------ quizzes
 @router.get("/courses/{cid}/quizzes")
-def list_quizzes(cid: int, db: Session = Depends(get_db)):
+def list_quizzes(cid: Id, db: Session = Depends(get_db)):
     out = []
     for q in db.scalars(select(Quiz).where(Quiz.course_id == cid).order_by(Quiz.created_at.desc())):
         best = db.scalars(select(Attempt).where(Attempt.quiz_id == q.id).order_by(Attempt.score.desc())).first()
@@ -134,7 +135,7 @@ def _question(q: Question, answers: bool) -> dict:
 
 
 @router.get("/quizzes/{qid}")
-def get_quiz(qid: int, answers: bool = False, db: Session = Depends(get_db)):
+def get_quiz(qid: Id, answers: bool = False, db: Session = Depends(get_db)):
     q = or_404(db.get(Quiz, qid), "Quiz")
     return {"id": q.id, "course_id": q.course_id, "title": q.title, "difficulty": q.difficulty,
             "requested_count": q.requested_count, "warnings": q.warnings, "model": q.model,
@@ -146,7 +147,7 @@ class AttemptIn(BaseModel):
 
 
 @router.post("/quizzes/{qid}/attempts", status_code=201)
-def submit_attempt(qid: int, body: AttemptIn, db: Session = Depends(get_db)):
+def submit_attempt(qid: Id, body: AttemptIn, db: Session = Depends(get_db)):
     q = or_404(db.get(Quiz, qid), "Quiz")
     results, score = [], 0
     for x in q.questions:
@@ -162,13 +163,13 @@ def submit_attempt(qid: int, body: AttemptIn, db: Session = Depends(get_db)):
 
 
 @router.get("/quizzes/{qid}/attempts")
-def list_attempts(qid: int, db: Session = Depends(get_db)):
+def list_attempts(qid: Id, db: Session = Depends(get_db)):
     return [{"id": a.id, "score": a.score, "total": a.total, "created_at": a.created_at}
             for a in db.scalars(select(Attempt).where(Attempt.quiz_id == qid).order_by(Attempt.created_at.desc()))]
 
 
 @router.delete("/quizzes/{qid}", status_code=204)
-def delete_quiz(qid: int, db: Session = Depends(get_db)):
+def delete_quiz(qid: Id, db: Session = Depends(get_db)):
     _delete(db, Quiz, qid, "Quiz")
 
 
@@ -182,7 +183,7 @@ def _card(c: Card) -> dict:
 
 
 @router.get("/courses/{cid}/flashcard-decks")
-def list_decks(cid: int, db: Session = Depends(get_db)):
+def list_decks(cid: Id, db: Session = Depends(get_db)):
     today = date.today()
     return [{"id": d.id, "title": d.title, "model": d.model, "created_at": d.created_at, "warnings": d.warnings,
              "card_count": len(d.cards), "due_count": sum(1 for c in d.cards if c.due_on is None or c.due_on <= today),
@@ -191,7 +192,7 @@ def list_decks(cid: int, db: Session = Depends(get_db)):
 
 
 @router.get("/flashcard-decks/{did}")
-def get_deck(did: int, db: Session = Depends(get_db)):
+def get_deck(did: Id, db: Session = Depends(get_db)):
     d = or_404(db.get(Deck, did), "Deck")
     return {"id": d.id, "course_id": d.course_id, "title": d.title, "model": d.model, "warnings": d.warnings,
             "cards": [_card(c) for c in d.cards]}
@@ -202,7 +203,7 @@ class ReviewIn(BaseModel):
 
 
 @router.post("/flashcards/{fid}/review")
-def review_card(fid: int, body: ReviewIn, db: Session = Depends(get_db)):
+def review_card(fid: Id, body: ReviewIn, db: Session = Depends(get_db)):
     c = or_404(db.get(Card, fid), "Card")
     c.box = min(c.box + 1, 4) if body.known else 0
     c.due_on = date.today() + timedelta(days=BOX_DAYS[c.box] if body.known else 0)
@@ -212,7 +213,7 @@ def review_card(fid: int, body: ReviewIn, db: Session = Depends(get_db)):
 
 
 @router.post("/flashcard-decks/{did}/reset")
-def reset_deck(did: int, db: Session = Depends(get_db)):
+def reset_deck(did: Id, db: Session = Depends(get_db)):
     d = or_404(db.get(Deck, did), "Deck")
     for c in d.cards:
         c.box, c.due_on, c.reviews = 0, date.today(), 0
@@ -221,13 +222,13 @@ def reset_deck(did: int, db: Session = Depends(get_db)):
 
 
 @router.delete("/flashcard-decks/{did}", status_code=204)
-def delete_deck(did: int, db: Session = Depends(get_db)):
+def delete_deck(did: Id, db: Session = Depends(get_db)):
     _delete(db, Deck, did, "Deck")
 
 
 # ------------------------------------------------------------------ schedules
 class PlanIn(BaseModel):
-    material_ids: list[int] = Field(min_length=1)
+    material_ids: list[BodyId] = Field(min_length=1)
     hours_per_day: float = Field(ge=0.25, le=16)
     exam_date: date | None = None
     days_off: list[date] = Field(default_factory=list, max_length=366)
@@ -270,7 +271,7 @@ def _plan_out(p: Plan) -> dict:
 
 
 @router.post("/courses/{cid}/schedules", status_code=201)
-def create_plan(cid: int, body: PlanIn, db: Session = Depends(get_db)):
+def create_plan(cid: Id, body: PlanIn, db: Session = Depends(get_db)):
     course = or_404(db.get(Course, cid), "Course")
     exam = body.exam_date or course.exam_date
     if exam is None:
@@ -291,7 +292,7 @@ def create_plan(cid: int, body: PlanIn, db: Session = Depends(get_db)):
 
 
 @router.get("/courses/{cid}/schedules")
-def list_plans(cid: int, db: Session = Depends(get_db)):
+def list_plans(cid: Id, db: Session = Depends(get_db)):
     return [{"id": p.id, "title": p.title, "exam_date": p.exam_date, "hours_per_day": p.hours_per_day,
              "created_at": p.created_at, "warnings": p.warnings, "session_count": len(p.sessions),
              "done_count": sum(s.done for s in p.sessions)}
@@ -299,7 +300,7 @@ def list_plans(cid: int, db: Session = Depends(get_db)):
 
 
 @router.get("/schedules/{pid}")
-def get_plan(pid: int, db: Session = Depends(get_db)):
+def get_plan(pid: Id, db: Session = Depends(get_db)):
     return _plan_out(or_404(db.get(Plan, pid), "Plan"))
 
 
@@ -308,7 +309,7 @@ class SessionPatch(BaseModel):
 
 
 @router.patch("/plan-sessions/{sid}")
-def patch_session(sid: int, body: SessionPatch, db: Session = Depends(get_db)):
+def patch_session(sid: Id, body: SessionPatch, db: Session = Depends(get_db)):
     s = or_404(db.get(PlanSession, sid), "Session")
     s.done = body.done
     db.commit()
@@ -316,6 +317,6 @@ def patch_session(sid: int, body: SessionPatch, db: Session = Depends(get_db)):
 
 
 @router.delete("/schedules/{pid}", status_code=204)
-def delete_plan(pid: int, db: Session = Depends(get_db)):
+def delete_plan(pid: Id, db: Session = Depends(get_db)):
     _delete(db, Plan, pid, "Plan")
 
