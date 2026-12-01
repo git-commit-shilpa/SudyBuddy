@@ -89,3 +89,9 @@ Remove the rule when faster-whisper releases support for the newer PyAV and the 
 
 `frontend/tsconfig.tsbuildinfo` is a TypeScript build cache. It used to be tracked, so every `tsc -b` run modified it;
 it is now untracked and ignored (`*.tsbuildinfo` in `.gitignore`).
+
+## Node.js version
+
+`pixi.toml` requires `nodejs >=22.22.2,<23`. `jsdom` 31 declares `node ^22.22.2 || ^24.15.0 || >=26` and
+`@testing-library/jest-dom` 7 declares `node >=22`, so Node 20 and older 22.x patch releases are no longer supported for the
+frontend tests. CI uses `node-version: 22` (latest 22.x); the Docker build stage uses `node:22-alpine`.
