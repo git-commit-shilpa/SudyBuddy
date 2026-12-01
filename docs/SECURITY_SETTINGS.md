@@ -32,9 +32,34 @@ Branch-Protection finding says: "no status checks found to merge onto branch 'ma
 Optional: `sbom` (informational; fails only if generation breaks). Do **not** require `CodeQL` as a status check; use the
 "Require code scanning results" rule below instead, which is what gates *new alerts*.
 
-Why these are safe to require: no workflow uses path filters, and all of the above run on every pull request
-(including Dependabot's), so a required check can never be "missing" and block a PR forever. The names above are the
-job names; GitHub matches a required check by that name, so renaming a job silently unprotects it.
+Why these are safe to require: no workflow uses path filters, so every check above except the three `Analyze` ones runs on
+every pull request. The names above are the job names; GitHub matches a required check by that name, so renaming a job
+silently unprotects it.
+
+**Known limitation: `Analyze` checks on dependency-only Dependabot PRs.** CodeQL *default setup* decides per PR whether
+there is anything to analyse. For a Dependabot PR that changes only manifests/lockfiles (for example
+`frontend/package.json` and `package-lock.json`) it does not create the three `Analyze` checks at all; GitHub shows a single
+`CodeQL` check that is "skipped". Because the ruleset requires those three names, the PR stays `BLOCKED` ("base branch
+policy prohibits the merge") even though every other check is green. This was observed on #45, #46 and #47. (An earlier
+version of this document claimed the required checks always run on Dependabot PRs; that was wrong for this PR type.)
+Dependabot PRs that touch a GitHub Actions workflow or other analysable files do get the checks.
+
+**Reviewed workaround: replacement PR.** Nothing is bypassed and no rule is relaxed:
+
+1. Review the Dependabot PR (release notes, compatibility, `npm audit`/`pip-audit`, lockfile consistency, tests).
+2. Create a branch from current `main` and `git cherry-pick -x` the Dependabot commit, so the change is byte-identical and
+   attributed. Do not hand-edit the lockfile.
+3. Open a normal PR. CodeQL runs on it, so all 11 required checks are produced and must pass; merge it after the usual
+   up-to-date sync.
+4. Dependabot closes its own PR once the change is on `main` (or `@dependabot recreate`/close it).
+
+Limitations: it is manual (one extra PR per dependency-only Dependabot PR); the replacement is authored by a person, so the
+review in step 1 is what actually gates it, not Dependabot's provenance; and it only works because the diff is identical, so
+never use it to sneak in additional changes.
+
+Owner-side alternative (not applied): remove the three `Analyze` checks from the required list and rely on the
+*Require code scanning results* rule. I could not verify that rule still blocks when CodeQL is skipped, so this repository
+keeps the checks required and uses the workaround above.
 
 ### Manual steps (Settings > Rules > Rulesets > Main Branch Ruleset)
 
