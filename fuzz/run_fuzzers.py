@@ -11,9 +11,11 @@ builders at start-up, so no binary files live in the repository.
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import harness
@@ -31,6 +33,28 @@ def seed_corpora(root: Path) -> None:
     (root / "api").mkdir(parents=True, exist_ok=True)
     for i in range(8):  # a few distinct starting points; libFuzzer grows the corpus from coverage
         (root / "api" / f"seed-{i}").write_bytes(bytes([i * 13 % 256, i, 0, 1, i * 7 % 256, 2, 0, i]))
+
+
+NOISE = re.compile(r"^#\d+\s+(NEW|REDUCE)\b")  # libFuzzer prints one line per new coverage edge: thousands per target
+
+
+def run_target(cmd: list[str], budget_seconds: int) -> int:
+    """Run one fuzzer, forwarding its output minus the per-edge noise (counted, not printed). A crash report is never filtered."""
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")  # noqa: S603 (fixed argv, no shell)
+    deadline, hidden = time.monotonic() + budget_seconds, 0
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        if NOISE.match(line):
+            hidden += 1
+        else:
+            print(line, end="", flush=True)
+        if time.monotonic() > deadline:  # the fuzzer should stop itself; this is the hard backstop
+            proc.kill()
+            print("hard time limit reached, fuzzer killed", flush=True)
+            return 124
+    proc.wait()
+    print(f"({hidden} 'new coverage' lines not shown)", flush=True)
+    return proc.returncode
 
 
 def main() -> int:
@@ -53,10 +77,7 @@ def main() -> int:
             f"-max_total_time={args.seconds}", "-timeout=30", "-rss_limit_mb=1500", "-max_len=262144",
             f"-artifact_prefix={args.artifacts}/{name}-", "-print_final_stats=1",
         ]
-        try:
-            rc = subprocess.run(cmd, check=False, timeout=args.seconds + 180).returncode  # noqa: S603 (fixed argv, no shell)
-        except subprocess.TimeoutExpired:
-            rc = 124
+        rc = run_target(cmd, args.seconds + 180)
         print(f"===== {name}: exit code {rc} =====", flush=True)
         if rc != 0:
             failed.append(name)

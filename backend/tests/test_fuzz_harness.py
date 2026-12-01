@@ -55,6 +55,33 @@ def test_runner_builds_all_three_corpora(tmp_path):
         harness.check_parse(f.read_bytes())
 
 
+def _run(script: str, budget: int, capsys):
+    sys.path.insert(0, str(FUZZ))
+    import run_fuzzers
+
+    rc = run_fuzzers.run_target([sys.executable, "-c", script], budget)
+    return rc, capsys.readouterr().out
+
+
+def test_runner_hides_only_the_per_edge_noise_and_keeps_crash_output(capsys):
+    script = (
+        "import sys\n"
+        "print('#5\\tNEW    cov: 10 ft: 12'); print('#6\\tREDUCE cov: 10 ft: 12'); print('#8\\tpulse  cov: 10')\n"
+        "print('Traceback (most recent call last):'); print('AssertionError: parser returned a malformed document')\n"
+        "sys.exit(77)"
+    )
+    rc, out = _run(script, 30, capsys)
+    assert rc == 77, "the fuzzer's exit code must be propagated so a crash fails the run"
+    assert "NEW" not in out and "REDUCE" not in out and "2 'new coverage' lines not shown" in out
+    assert "pulse" in out and "Traceback" in out and "AssertionError: parser returned a malformed document" in out
+
+
+def test_runner_kills_a_fuzzer_that_ignores_its_time_budget(capsys):
+    script = "import time\nwhile True:\n    print('still running', flush=True); time.sleep(0.05)"
+    rc, out = _run(script, 1, capsys)
+    assert rc == 124 and "hard time limit" in out
+
+
 def _mutated(count: int, seed: int):
     rng = random.Random(seed)
     names = sorted(SEEDS)
