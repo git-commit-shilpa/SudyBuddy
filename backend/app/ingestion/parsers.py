@@ -75,7 +75,9 @@ def check_zip_safety(data: bytes, kind: str, max_uncompressed: int) -> None:
             if sum(i.file_size for i in infos) > max_uncompressed:
                 raise IngestionError("The file expands to an unsafe size and was rejected.")
             names = {i.filename for i in infos}
-    except zipfile.BadZipFile as e:
+    except (zipfile.BadZipFile, NotImplementedError) as e:
+        # NotImplementedError: zipfile refuses an entry whose "version needed to extract" is newer than it understands.
+        # It is a malformed or unsupported file like any other, so it gets the same clean rejection (found by fuzzing).
         raise IngestionError("The file is corrupted or not a valid Office document.") from e
     needed = "ppt/presentation.xml" if kind == "pptx" else "word/document.xml"
     if needed not in names:
