@@ -8,8 +8,21 @@ How Dependabot PRs are handled in StudyBuddy and why. Related: `.github/dependab
 |---|---|
 | github-actions | One grouped PR per week. Check the workflows still pass, merge. Actions must be GitHub-owned or on the repository allowlist (Settings, Actions, General). |
 | npm (`/frontend`) | Grouped: `react*`, ESLint tooling, and minor/patch. Run lint, typecheck, test, build with Node 22 (as CI does). Majors (react, vite, vitest, react-router, tailwind) need a full run. |
-| pip (`/backend`) | Dependabot edits `pyproject.toml` only. **Run `pixi lock` on the PR branch and commit `pixi.lock`**; until then `dependency-sync` (`pixi install --locked`) fails. Then run the backend tests. |
+| pip (`/backend`) | Dependabot edits `pyproject.toml` only. **Run `pixi lock` and then `pixi run export-requirements` on the PR branch and commit `pixi.lock` and `docker/runtime-requirements.txt`**; until then `dependency-sync` (`pixi install --locked`, `pixi run check-sync`) fails. Then run the backend tests. |
 | docker | Check the web build stage and that the Node version matches CI/Pixi (see Holds). |
+
+### Hash-pinned Docker runtime dependencies (no second lockfile)
+
+`pixi.lock` is the only source of truth for Python dependency versions and hashes. The Docker image installs its runtime
+dependencies with `pip install --require-hashes -r docker/runtime-requirements.txt`, and that file is **generated** from
+`pixi.lock` (`pixi run export-requirements`, `scripts/export_requirements.py`): the runtime dependency closure of
+`backend/pyproject.toml` (no extras, so no dev tools) for linux-64 and Python 3.12, with the wheel hashes the lock records. It is
+never edited by hand, and `pixi run check-sync` (CI: `dependency-sync`) fails if it differs from what the lock produces, so the two
+cannot drift. The CI `backend` and `audit` jobs run in the same locked Pixi environment instead of a fresh `pip install` resolve.
+
+Consequence: the image contains exactly the versions in `pixi.lock` (before, it resolved the newest versions allowed by the bounds at
+build time), and a dependency bump reaches the image only through a reviewed PR that refreshes the lock. The trade-off is that CI no longer
+notices on its own that a brand-new upstream release breaks the app: that is now caught on the Dependabot PR that proposes it.
 
 ### Refreshing `pixi.lock` for a Dependabot pip PR
 
@@ -18,7 +31,8 @@ git fetch origin && git checkout dependabot/pip/backend/<branch>
 pixi lock                       # re-resolves; for a pure bound change this keeps installed versions (1-line diff)
 pixi update --no-install <pkg>  # only if you also want the package to move to the newest allowed version
 pixi install --locked && pixi run test-backend && pixi run lint-backend
-git add pixi.lock && git commit && git push
+pixi run export-requirements    # regenerate docker/runtime-requirements.txt from the refreshed lock
+git add pixi.lock docker/runtime-requirements.txt && git commit && git push
 ```
 
 Verified on this repository: widening `pypdf<7` to `<8` and running `pixi lock` changed one line of `pixi.lock` and left

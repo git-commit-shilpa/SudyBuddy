@@ -28,6 +28,7 @@ lint = { depends-on = ["lint-backend", "lint-frontend"] }
 typecheck-frontend = { cmd = "npm run typecheck", cwd = "frontend" }
 build = { cmd = "npm run build", cwd = "frontend" }
 check-sync = { cmd = "python scripts/check_deps_sync.py" }
+export-requirements = { cmd = "python scripts/export_requirements.py" }
 audit = { cmd = "python scripts/audit.py" }
 sbom = { cmd = "python scripts/sbom.py" }
 e2e-live = { cmd = "python scripts/e2e_live.py" }
