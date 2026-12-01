@@ -10,6 +10,7 @@ import atheris
 import harness
 
 harness.configure_environment()
+harness.quiet_logging()
 
 with atheris.instrument_imports():
     from app.ingestion import parsers  # noqa: F401

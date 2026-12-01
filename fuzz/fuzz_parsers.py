@@ -10,6 +10,7 @@ import atheris
 import harness
 
 harness.configure_environment()
+harness.quiet_logging()
 
 with atheris.instrument_imports():
     import docx  # noqa: F401

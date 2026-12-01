@@ -42,6 +42,14 @@ def configure_environment() -> None:
         sys.path.insert(0, str(BACKEND))
 
 
+def quiet_logging() -> None:
+    """For the Atheris processes only: parsers log a warning for every malformed file they are fed (tens of thousands per run),
+    which would bury a real finding. Findings are reported through exceptions, which logging does not affect."""
+    import logging
+
+    logging.disable(logging.CRITICAL)
+
+
 class ByteReader:
     """Turns a fuzzer input into a stream of decisions. Running out of bytes yields the minimum, so every input is valid."""
 
