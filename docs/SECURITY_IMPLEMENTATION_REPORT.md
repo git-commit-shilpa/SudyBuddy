@@ -33,7 +33,7 @@ not restate the blog's text.
 |---|---|
 | Trivy container image scan | Merge gate: `aquasecurity/trivy-action` v0.36.0 pinned to full SHA `ed142fd0…`, `HIGH,CRITICAL`, `exit-code: 1`, `ignore-unfixed: true`. Plus a **weekly report-only scan** (`trivy-weekly.yml`: all severities, `ignore-unfixed: false`, never fails) whose counts the dashboard shows (section 6). |
 | Action SHA pinning | **Every** `uses:` in every workflow is a full commit SHA with the version in a comment, each checked against the official repository (table in `SECURITY_SETTINGS.md`). Docker base images are pinned by digest. Dependabot keeps both current. |
-| Branch protection (ruleset "Main Branch Ruleset") | Pull request required, no deletion, no force-push, 0 required approvals, **no required status checks**. Added by the owner, not by this work. |
+| Branch protection (ruleset "Main Branch Ruleset", active, no bypass actors) | Pull request required (0 approvals, review threads must be resolved), no deletion, no force-push, **11 required status checks** with "branch must be up to date", and a **code-scanning rule** (CodeQL, security alerts High or higher, alerts at Errors). Configured by the owner and verified end to end (section 8). |
 | Dependency audits | pip-audit, `npm audit --audit-level=high`, Bandit in the `Security` workflow (unchanged). |
 | Image patch + CI guard | `libzstd1` upgraded in the Dockerfile; CI builds with `--pull --no-cache` and fails if the installed version is older than the fix. |
 | Secret exposure control | `SECURITY_ALERTS_TOKEN` is passed only to scheduled/manual runs on the default branch (PR runs execute their own copy of the code and never receive it). |
@@ -104,10 +104,10 @@ Trivy then skips any vulnerability for which the vendor has not published a fix:
 Manual GitHub settings, the recommended required status checks, Scorecard details, the Trivy `ignore-unfixed` measurement and the action SHA verification are in [`SECURITY_SETTINGS.md`](SECURITY_SETTINGS.md).
 
 1. **CodeQL:** no open alerts. The one earlier alert is fixed (section 4). CodeQL finding nothing is not proof that no vulnerabilities exist.
-2. **Scorecard: 10 open findings** (3 high, 5 medium, 2 low), down from 26. High: **Branch-Protection** (score 3: no required status checks, no required approvers, no code-owner review, no stale-review dismissal), **Code-Review** (0 of 9 changesets approved by another person) and **Maintained** (repository under 90 days old; clears with time). Medium: Fuzzing (no fuzz targets), **Pinned-Dependencies x3** (unhashed `pip install` in `ci.yml`, `security.yml` and the Dockerfile; hash-pinning needs a second lockfile that conflicts with the project's dependency rule), Security-Policy (4/10: `SECURITY.md` has no linked contact or disclosure content). Low: CII-Best-Practices (no badge) and License (no `LICENSE` file; choosing one is the owner's decision). Pinned-Dependencies was 19 and is now 3.
-3. **No required status checks** in the ruleset, and 0 required approvals: the green checks are advisory and do not block merges. Code-owner review is not required.
-4. **Dependency review is not a required check**, so its failure does not block a merge. (An earlier version of this report said the action never fails; that was wrong: its default `fail-on-severity` is `low`.)
-5. Allowlist entries `aquasecurity/trivy-action@*` (the pinned SHA is also listed) and `github/dependency-review-action@*` (unused; the workflow uses the GitHub-owned `actions/` copy) are broader than needed.
+2. **Scorecard: 10 open findings** (3 high, 5 medium, 2 low), down from 26. High: **Branch-Protection** (score 3 when last measured, before the required checks were configured: it listed no required status checks, no required approvers, no code-owner review and no stale-review dismissal; the status-check part is now fixed and the score refreshes on the next Scorecard run), **Code-Review** (0 of 9 changesets approved by another person) and **Maintained** (repository under 90 days old; clears with time). Medium: Fuzzing (no fuzz targets), **Pinned-Dependencies x3** (unhashed `pip install` in `ci.yml`, `security.yml` and the Dockerfile; hash-pinning needs a second lockfile that conflicts with the project's dependency rule), Security-Policy (4/10: `SECURITY.md` has no linked contact or disclosure content). Low: CII-Best-Practices (no badge) and License (no `LICENSE` file; choosing one is the owner's decision). Pinned-Dependencies was 19 and is now 3.
+3. **Approvals are not required** (0), and code-owner review is not required: a one-person repository cannot approve its own PRs. The 11 required status checks and the CodeQL rule do block merges (verified, section 8). Because "branch must be up to date" is on, every PR, including Dependabot's, must be rebased onto the latest `main` and re-run its checks before it can merge.
+4. **Dependency review is a required check** and fails a PR that introduces a known-vulnerable dependency (the action's default `fail-on-severity` is `low`). It only evaluates the dependencies a PR adds or changes, so it does not re-scan what is already on `main`.
+5. **Actions allowlist (verified):** "selected actions": GitHub-owned actions, `aquasecurity/trivy-action` and `aquasecurity/setup-trivy` by exact commit SHA, and the wildcards `github/codeql-action@*`, `prefix-dev/setup-pixi@*` and `ossf/scorecard-action@*`. The Trivy wildcard and the unused dependency-review entry were removed. GitHub's separate "require actions to be pinned to a full-length commit SHA" option is currently **off**; every workflow already pins by SHA, so it could be enabled at no cost (optional hardening).
 6. **SBOM scope:** includes dev dependencies; excludes conda-level packages (Python/Node themselves) and the container image's OS packages; not signed, attested or attached to releases.
 7. **Dashboard:** weekly/manual only; PR runs mark Dependabot and secret scanning UNAVAILABLE by design; Dependency review shows "no runs on main" in the workflow table because it only runs on PRs. `SECURITY_ALERTS_TOKEN` is a PAT that expires and must be renewed (rows revert to UNAVAILABLE, not zero).
 8. Secret scanning: non-provider patterns and validity checks are disabled.
@@ -115,3 +115,27 @@ Manual GitHub settings, the recommended required status checks, Scorecard detail
 10. Node 20-based actions: all actions are now on versions that run on Node 24 (`setup-node` / `setup-python` 7.1.0, `upload-artifact` 7.0.2, `dependency-review-action` 5.0.1, `scorecard-action` 2.6.0). Re-check the run annotations if GitHub warns again.
 11. Pixi: `pixi.lock` is refreshed by hand for Python PRs (documented); on Windows `pixi install` can fail on read-only `licenses` folders when switching package versions.
 12. Contents of `SECURITY.md` and `INCIDENT_RESPONSE.md` were not reviewed; having the files is not the same as the process working.
+
+## 8. Final security configuration verification
+
+Run on `main` @ `04aadee` (2026-11-30, dashboard 2026-12-01 01:10 UTC). Read-only API checks plus one temporary PR (#50, a single harmless docs file, closed unmerged, branch deleted,
+file never on `main`). No bypass flag, dependency upgrade or Dependabot merge was used.
+
+| # | Control | Result | Evidence |
+|---|---|---|---|
+| 1 | Main branch ruleset active, applies to the default branch, no bypass actors | PASS | "Main Branch Ruleset", enforcement `active`, `~DEFAULT_BRANCH`, bypass list empty |
+| 2 | Base rules | PASS | deletion blocked, non-fast-forward (force push) blocked, pull request required (0 approvals by design, thread resolution required) |
+| 3 | 11 required status checks configured | PASS | exactly: `backend (ubuntu-latest)`, `backend (windows-latest)`, `frontend`, `dependency-sync`, `docker`, `audit`, `image-scan`, `dependency-review`, `Analyze (actions)`, `Analyze (javascript-typescript)`, `Analyze (python)`; source = GitHub Actions; strict "up to date" policy on |
+| 4 | All 11 checks execute and pass on a PR | PASS | on PR #50 all 11 ran and passed (plus `CodeQL` and `sbom`) |
+| 5 | Ruleset blocks a merge before checks pass | PASS | `gh pr merge` (no bypass) was refused: "Repository rule violations found: 11 of 11 required status checks are expected. Code scanning is waiting for results from CodeQL"; state `BLOCKED`, then `CLEAN` only after all checks passed |
+| 6 | CodeQL merge protection | PASS (configuration) | `code_scanning` rule: tool CodeQL, security alerts threshold High or higher, alerts threshold Errors; the merge was held until CodeQL results arrived; the three `Analyze` jobs are required. Not exercised: blocking on a newly introduced alert (it needs deliberately vulnerable code, which was not added) |
+| 7 | Private vulnerability reporting | PASS | API: `{"enabled": true}` |
+| 8 | Restricted Actions allowlist | PASS | policy `selected`; GitHub-owned allowed; 3 wildcards plus 2 exact SHAs (section 7, item 5); all 9 distinct actions used by the workflows are allowed and SHA-pinned; 0 `startup_failure` runs in the last 40 |
+| 9 | Default workflow permissions | PASS | `default_workflow_permissions: read`; Actions cannot approve PRs |
+| 10 | Trivy merge gate under the SHA-only allowlist | PASS | `image-scan` on PR #50: `trivy-action` and nested `setup-trivy` downloaded by their pinned SHAs and ran; Debian 0 findings; libzstd1 and pip-absence gates passed |
+| 11 | Weekly Trivy report under the allowlist | PASS | manual run 46550547740 on `main`: success, artifact uploaded, counts summarised (228 total, 53 HIGH with no fix, 0 with a fix) |
+| 12 | Temporary PR cleanup | PASS | #50 closed, `mergedAt` null, remote and local branch deleted, test file absent from `main` |
+| 13 | Security dashboard | PASS | run 46551233443: CodeQL 0, Dependabot 0, secret scanning 0, dependency review and SBOM success, weekly Trivy row populated, all workflows on `main` succeeded |
+| 14 | OpenSSF Scorecard | INFO | 10 open findings, unchanged until Scorecard next runs (weekly, on push to `main`, and on branch-protection-rule events); Branch-Protection is expected to improve |
+
+Open items: none of the controls above failed. Advisory: enable GitHub's "require actions to be pinned to a full-length commit SHA" setting (all workflows already comply); approvals and code-owner review need a second maintainer.

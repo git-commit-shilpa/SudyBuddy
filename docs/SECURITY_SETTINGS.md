@@ -5,6 +5,11 @@ Companion to `SECURITY_IMPLEMENTATION_REPORT.md`. Everything here was measured o
 
 ## 1. Mandatory status checks for the `main` ruleset
 
+> **Status: configured and verified** on 2026-11-30 (see section 8 of `SECURITY_IMPLEMENTATION_REPORT.md`): the 11 checks below are required, with the
+> "branch must be up to date" policy and the CodeQL code-scanning rule; private vulnerability reporting is on; the allowlist is trimmed. The text below is the original
+> recommendation and rationale. Still optional: GitHub's "require actions to be pinned to a full-length commit SHA" setting (all workflows already comply), and
+> required approvals / code-owner review once there is a second maintainer.
+
 Current ruleset ("Main Branch Ruleset", applies to the default branch, no bypass actors): blocks deletion and force
 pushes, requires a pull request with **0 approvals** and resolved review threads. It has **no required status checks**,
 so a PR can be merged while red. This is the single most useful change (it is also what OpenSSF Scorecard's
