@@ -37,10 +37,17 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  # Both Dockerfiles in ONE entry: the runtime image (/) and the fuzz image (/fuzz). The Python base image is grouped so that a bump
+  # updates both together (they must run the same Python: backend/tests/test_python_version_lockstep.py fails otherwise). Note that a new
+  # Python minor is a real migration, not a base-image bump: docker/runtime-requirements.txt holds hash-pinned wheels generated from
+  # pixi.lock for one Python, so `pip install --require-hashes` fails on any other (Dependabot's python:3.15-slim PRs, #44 and #57).
   - package-ecosystem: docker
-    directory: /
+    directories: [/, /fuzz]
     schedule: { interval: weekly, day: monday }
     labels: [dependencies, docker]
+    groups:
+      python-image:
+        patterns: [python]
   # The hash-pinned pip that the Docker image uses for its build (docker/pip-bootstrap/requirements.txt). Fails closed: if a PR's hashes
   # are not refreshed, the `docker` CI job fails on the hash mismatch, so it can never merge silently broken.
   # It lives in its own directory ON PURPOSE: Dependabot treats every requirements-looking .txt file in a watched directory as
@@ -50,12 +57,8 @@ updates:
     schedule: { interval: weekly, day: monday }
     labels: [dependencies, docker]
     cooldown: { default-days: 3, semver-major-days: 14 }
-  # The isolated fuzz image (fuzz/Dockerfile): base-image digest, and the hash-pinned Atheris (fuzz/requirements.txt).
-  # Like docker/requirements.txt, a version bump without refreshed hashes fails the `Fuzz` workflow's image build (fails closed).
-  - package-ecosystem: docker
-    directory: /fuzz
-    schedule: { interval: weekly, day: monday }
-    labels: [dependencies, docker]
+  # The hash-pinned Atheris for the isolated fuzz image (fuzz/requirements.txt). A version bump without refreshed hashes fails the
+  # `Fuzz` workflow's image build (fails closed). Its base image is covered by the docker entry above.
   - package-ecosystem: pip
     directory: /fuzz
     schedule: { interval: weekly, day: monday }

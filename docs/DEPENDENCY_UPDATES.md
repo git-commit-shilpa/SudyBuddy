@@ -127,3 +127,12 @@ docker-compose), waits for the Docker health status and runs `scripts/docker_smo
 Dependabot watches `/docker/pip-bootstrap` (the build-stage pip); it is in its own directory so that Dependabot never sees the generated `docker/runtime-requirements.txt`. If a Dependabot PR bumps the version without refreshing the hashes, the
 `docker` job fails on the hash mismatch; fix it by copying the new wheel and sdist SHA-256 values from the file list on
 pypi.org/project/pip.
+
+## Python base image: runtime and fuzz images move together
+
+`Dockerfile` (runtime) and `fuzz/Dockerfile` (fuzzing) must use the identical `python:<minor>-slim@sha256:...` base, and it must match the Python in
+`pixi.toml`. `docker/runtime-requirements.txt` is generated from `pixi.lock` with hash-pinned wheels for that one Python, so `pip install --require-hashes`
+fails on any other interpreter (this is why Dependabot's `python:3.15-slim` PRs fail: the build refuses wheels it has no hash for). Moving to a new Python
+minor is therefore a migration, not a base-image bump: change the Python in `pixi.toml`, refresh `pixi.lock`, run `pixi run export-requirements`, and update both
+Dockerfiles in one change. `backend/tests/test_python_version_lockstep.py` fails if the two images differ, if either is not digest-pinned, or if they do not match
+Pixi and the generated requirements. Dependabot's docker entry covers both directories and groups the python image so one PR updates both.
