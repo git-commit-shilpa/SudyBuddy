@@ -113,7 +113,7 @@ closed; nothing was merged or changed on `main`):
 |---|---:|---:|
 | Current gate (HIGH,CRITICAL, unfixed ignored) | **0** | 0 |
 | HIGH,CRITICAL, unfixed **included** | **53 HIGH, 0 CRITICAL** | 0 |
-| All severities, unfixed included | 228 (15 unknown, 81 low, 79 medium, 53 high) | 6 (1 low, 5 medium, all in `pip` 25.0.1) |
+| All severities, unfixed included | 228 (15 unknown, 81 low, 79 medium, 53 high) | 6 (1 low, 5 medium, all in `pip` 25.0.1; **0 now that pip is removed from the image**, total 228 on `main` @ `0b85309`) |
 
 What the 53 HIGH findings are: about 20 packages of the Debian base image (the util-linux family: `bsdutils`, `mount`,
 `login`, `libmount1`, `libblkid1`, `libuuid1`, ...; plus `ncurses`, `libsqlite3-0`, `libsystemd0`, `libudev1`, `libacl1`,
@@ -132,24 +132,13 @@ Decision taken: `ignore-unfixed: true` stays for the gate, and a **report-only w
 with `ignore-unfixed: false` and all severities, uploads the JSON, and feeds counts to the security dashboard (see
 `SECURITY_DASHBOARD.md`).
 
-### Open decision: upgrading `pip` in the image (PR #41, not merged)
+### Resolved: `pip` in the image (PR #41, option A chosen by the owner)
 
-`pip` 25.0.1 in the base image has 12 advisories (Trivy lists 5 MEDIUM and 1 LOW, none HIGH). Installing pip 26.3
-(hash-pinned) clears them (`pip-audit` and OSV: none for 26.3) but makes the HIGH gate fail:
-
-* pip 26.3 ships `pip/_vendor/bom.cdx.json`, a CycloneDX SBOM of its vendored libraries, which lists `setuptools 70.3.0`
-  (pip vendors only `pkg_resources` from it). Trivy reads that file and reports **CVE-2025-47273** (setuptools
-  `PackageIndex` path traversal, fixed in 78.1.1) as HIGH with a fix available.
-* Assessment: very likely a false positive. The vulnerable code is `setuptools.package_index`; pip's vendored copy
-  contains only `pkg_resources/__init__.py` (checked in the 26.3 wheel). pip 25.0.1 vendors the same copy but has no SBOM, so
-  it was never reported.
-
-Options (a decision for the owner, nothing was suppressed):
-
-| Option | Effect | Cost |
-|---|---|---|
-| **A. Remove pip from the final image** after installing the backend (`pip uninstall`) | Removes all 12 pip advisories and the vendored-setuptools finding; the runtime never calls pip; smaller attack surface | Changes the "upgrade pip" request into "remove pip"; the image can no longer `pip install` at run time (it does not need to) |
-| B. Upgrade pip and add a narrowly scoped, documented ignore for this one CVE and component | Keeps pip; the weekly report would still list it | It is a suppression, with an expiry/review date needed; weakens the gate for that CVE |
-| C. Leave pip 25.0.1 | No change | 5 MEDIUM and 1 LOW pip findings stay (not gated; visible in the weekly report) |
-
-Recommendation: **A**.
+`pip` 25.0.1 in the base image had 12 advisories (Trivy: 5 MEDIUM, 1 LOW). Upgrading to pip 26.3 (hash-pinned) cleared them
+(`pip-audit` and OSV: none) but made the HIGH gate fail: pip 26.3 ships `pip/_vendor/bom.cdx.json`, an SBOM that lists its
+vendored `setuptools 70.3.0`, and Trivy reported **CVE-2025-47273** against it. That is very likely a false positive (the
+vulnerable `setuptools.package_index` is not in pip's vendored copy, which has only `pkg_resources/__init__.py`), and it was not
+suppressed. Instead, since nothing at run time needs pip, it is removed from the final image: pip 26.3 (hash-pinned, version
+asserted) is used for the build only, then pip and the stdlib `ensurepip` are deleted. CI fails if either is importable, a pip
+executable is on `PATH`, or any `pip*` file or `bom.cdx.json` remains, and the `docker` job runs the real container with a
+smoke test. Result: no pip findings and no vendored-setuptools finding; no ignore rule exists anywhere.
