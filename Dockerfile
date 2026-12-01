@@ -23,10 +23,14 @@ RUN pip install --no-cache-dir --require-hashes -r /tmp/docker-requirements.txt 
     && test -n "$want" && test "$(python -m pip --version | cut -d' ' -f2)" = "$want" \
     && rm /tmp/docker-requirements.txt
 RUN useradd --create-home --uid 10001 app && mkdir /data && chown app /data
+# Runtime dependencies: exactly the hash-pinned set generated from pixi.lock (scripts/export_requirements.py; `pixi run check-sync`
+# fails if it is stale). pip refuses any file whose hash is not listed and installs nothing else. The application itself is not
+# pip-installed: it runs from source in /app/backend (the working directory), which is how it was already being imported.
+COPY docker/runtime-requirements.txt /tmp/runtime-requirements.txt
+RUN pip install --no-cache-dir --require-hashes --no-deps -r /tmp/runtime-requirements.txt \
+    && rm /tmp/runtime-requirements.txt
 WORKDIR /app
-COPY backend/pyproject.toml backend/pyproject.toml
 COPY backend/app backend/app
-RUN pip install --no-cache-dir ./backend
 # Security: remove pip from the final image. Nothing at run time imports or calls it (checked for the app and for all of
 # its runtime dependencies), and pip 26.x bundles an SBOM that makes scanners report its vendored libraries. ensurepip is
 # removed too: its bundled wheel is the vulnerable pip 25.0.1 and could be used to put pip back. CI verifies the result.

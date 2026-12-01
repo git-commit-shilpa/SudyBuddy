@@ -6,6 +6,7 @@ Checks
                                                              pyproject stays the single source of truth)
   3. pixi.lock freshness                                    (exists, and is not older than the manifests)
   4. Python pins: every runtime dependency has an upper bound
+  5. docker/runtime-requirements.txt (hash-pinned, generated from pixi.lock) is up to date
 
 Exit code 0 = in sync, 1 = problems found.   Usage: python scripts/check_deps_sync.py
 """
@@ -79,10 +80,29 @@ def check_pixi_lock() -> None:
             problems.append(f"pixi.lock does not mention '{name}' — run `pixi install`")
 
 
+def check_runtime_requirements() -> None:
+    """docker/runtime-requirements.txt is a generated view of pixi.lock (hash-pinned for the Docker image); it must not drift."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import export_requirements
+
+    try:
+        expected = export_requirements.render()
+    except SystemExit as e:  # PyYAML / packaging missing: not running through Pixi
+        problems.append(f"cannot verify docker/runtime-requirements.txt: {e}")
+        return
+    out = export_requirements.OUT
+    current = out.read_text("utf-8").replace(chr(13) + chr(10), chr(10)) if out.exists() else ""
+    if current != expected:
+        problems.append("docker/runtime-requirements.txt is out of date with pixi.lock — run `pixi run export-requirements` and commit it")
+    else:
+        notes.append("docker/runtime-requirements.txt matches pixi.lock (hash-pinned Docker runtime dependencies)")
+
+
 def main() -> int:
     check_npm()
     check_python()
     check_pixi_lock()
+    check_runtime_requirements()
     for n in notes:
         print(f"ok   {n}")
     for p in problems:
