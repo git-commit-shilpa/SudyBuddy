@@ -50,6 +50,17 @@ updates:
     schedule: { interval: weekly, day: monday }
     labels: [dependencies, docker]
     cooldown: { default-days: 3, semver-major-days: 14 }
+  # The isolated fuzz image (fuzz/Dockerfile): base-image digest, and the hash-pinned Atheris (fuzz/requirements.txt).
+  # Like docker/requirements.txt, a version bump without refreshed hashes fails the `Fuzz` workflow's image build (fails closed).
+  - package-ecosystem: docker
+    directory: /fuzz
+    schedule: { interval: weekly, day: monday }
+    labels: [dependencies, docker]
+  - package-ecosystem: pip
+    directory: /fuzz
+    schedule: { interval: weekly, day: monday }
+    labels: [dependencies, docker]
+    cooldown: { default-days: 3, semver-major-days: 14 }
 # Dependabot has no native Pixi support: Python dependencies are declared once in backend/pyproject.toml
 # (which Dependabot reads). pixi.lock is NOT refreshed automatically: run `pixi lock` on the PR branch
 # and commit pixi.lock (CI's dependency-sync fails until then). Details: docs/DEPENDENCY_UPDATES.md
