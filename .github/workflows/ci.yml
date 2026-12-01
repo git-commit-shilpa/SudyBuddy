@@ -50,4 +50,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker build -t studybuddy:ci .
+      - run: docker build --pull --no-cache -t studybuddy:ci .   # fresh base + packages, never a stale cached layer
+      - name: Start the container the way docker-compose does (read-only, no capabilities) and wait until it is healthy
+        run: |
+          docker run -d --name sb -p 127.0.0.1:8000:8000 --read-only --tmpfs /tmp -v sbdata:/data \
+            --cap-drop ALL --security-opt no-new-privileges:true studybuddy:ci
+          for i in $(seq 1 60); do
+            s=$(docker inspect -f '{{.State.Health.Status}}' sb)
+            echo "health: $s"
+            [ "$s" = healthy ] && exit 0
+            [ "$(docker inspect -f '{{.State.Running}}' sb)" = true ] || { docker logs sb; exit 1; }
+            sleep 3
+          done
+          docker logs sb; exit 1
+      - name: Smoke test inside the running container (health, UI, database, upload and parse, audio decode)
+        run: |
+          docker cp scripts/docker_smoke.py sb:/data/docker_smoke.py
+          docker cp backend/tests/fixtures/speech.mp4 sb:/data/speech.mp4
+          docker exec sb python /data/docker_smoke.py /data/speech.mp4
+      - name: Logs and cleanup
+        if: always()
+        run: |
+          docker logs sb 2>&1 | tail -n 30 || true
+          docker rm -f sb || true

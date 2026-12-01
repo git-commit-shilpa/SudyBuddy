@@ -36,11 +36,16 @@ jobs:
           v=$(docker run --rm --entrypoint dpkg-query studybuddy:scan -W -f='${Version}' libzstd1)
           echo "installed libzstd1: $v"
           dpkg --compare-versions "$v" ge 1.5.7+dfsg-1+deb13u1
-      - name: Verify pip is patched (the base image ships 25.0.1, which has known advisories fixed in 26.2.0)
+      - name: Verify pip is absent from the runtime image (installed hash-pinned for the build only, then removed)
         run: |
-          v=$(docker run --rm --entrypoint pip studybuddy:scan --version | awk '{print $2}')
-          echo "installed pip: $v"
-          dpkg --compare-versions "$v" ge 26.2.0
+          # The build itself fails unless the pinned pip version was installed (see the Dockerfile). Here: it is gone.
+          img=studybuddy:scan
+          if docker run --rm --entrypoint python "$img" -c "import pip" 2>/dev/null; then echo "::error::pip is importable in the image"; exit 1; fi
+          if docker run --rm --entrypoint python "$img" -c "import ensurepip" 2>/dev/null; then echo "::error::ensurepip is importable in the image"; exit 1; fi
+          if docker run --rm --entrypoint sh "$img" -c 'command -v pip || command -v pip3 || command -v pip3.12'; then echo "::error::a pip executable is on PATH"; exit 1; fi
+          left=$(docker run --rm --entrypoint sh "$img" -c 'find / -xdev \( -name pip -o -name "pip-*" -o -name "pip3*" -o -name bom.cdx.json \) -not -path "/proc/*" 2>/dev/null')
+          if [ -n "$left" ]; then echo "::error::pip files are left in the image:"; echo "$left"; exit 1; fi
+          echo "pip, ensurepip and pip's bundled SBOM are absent from the image"
       # Pinned to the full commit SHA of the GPG-verified v0.36.0 release (tags were re-issued with a "v" prefix
       # after the March 2026 supply-chain incident; the old "0.28.0" tag no longer exists).
       # Allowlist needs: aquasecurity/trivy-action@<this sha> and its nested aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514

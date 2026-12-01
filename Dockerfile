@@ -14,14 +14,24 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 STUDYBUDDY_DATA_DIR=/data STUDY
 RUN apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade libzstd1 \
     && rm -rf /var/lib/apt/lists/*
-# Security: the base image's pip (25.0.1) has known advisories; install a hash-pinned, patched pip (docker/requirements.txt).
+# Build stage tooling: the base image's pip (25.0.1) has known advisories, so install a hash-pinned, patched pip
+# (docker/requirements.txt) and fail the build if the installed version is not the one pinned there.
+# pip is removed again below, after the application is installed: the running container does not need it.
 COPY docker/requirements.txt /tmp/docker-requirements.txt
-RUN pip install --no-cache-dir --require-hashes -r /tmp/docker-requirements.txt && rm /tmp/docker-requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r /tmp/docker-requirements.txt \
+    && want="$(sed -n 's/^pip==\([0-9.]*\).*/\1/p' /tmp/docker-requirements.txt)" \
+    && test -n "$want" && test "$(python -m pip --version | cut -d' ' -f2)" = "$want" \
+    && rm /tmp/docker-requirements.txt
 RUN useradd --create-home --uid 10001 app && mkdir /data && chown app /data
 WORKDIR /app
 COPY backend/pyproject.toml backend/pyproject.toml
 COPY backend/app backend/app
 RUN pip install --no-cache-dir ./backend
+# Security: remove pip from the final image. Nothing at run time imports or calls it (checked for the app and for all of
+# its runtime dependencies), and pip 26.x bundles an SBOM that makes scanners report its vendored libraries. ensurepip is
+# removed too: its bundled wheel is the vulnerable pip 25.0.1 and could be used to put pip back. CI verifies the result.
+RUN python -m pip uninstall -y pip \
+    && rm -rf "$(python -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')/ensurepip"
 COPY --from=web /app/frontend/dist frontend/dist
 USER app
 WORKDIR /app/backend
