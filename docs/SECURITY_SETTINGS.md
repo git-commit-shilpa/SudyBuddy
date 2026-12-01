@@ -58,33 +58,41 @@ job names; GitHub matches a required check by that name, so renaming a job silen
 | Remove `aquasecurity/trivy-action@*` from the allowlist | Only the pinned SHA `ed142fd0...` can run | Future Trivy bumps then need an allowlist edit first, which is a reasonable gate for a security tool. The SHA entry (and nested `aquasecurity/setup-trivy@3fb12ec1...`) must stay. |
 | Turn on *Private vulnerability reporting* (Settings > Code security) | Gives `SECURITY.md` a working reporting channel (Scorecard Security-Policy is 4/10) | None. |
 
-## 2. OpenSSF Scorecard: the three "high" findings
+## 2. OpenSSF Scorecard: the findings that remain (5 of the original 26)
 
-| Finding | Score | State | What it takes |
+Status on `main` @ `02e9922`, Scorecard analysis of 2026-12-01 02:22 UTC. Resolved findings were closed by Scorecard's own re-analysis
+(alert state `fixed`), never dismissed. Criteria are from `ossf/scorecard` `docs/checks.md` and its source.
+
+| Finding | Score | Why it remains | What would change it |
 |---|---|---|---|
-| **Branch-Protection** | 3 | Partly fixable | Required status checks (section 1) are the part that is not a trade-off. The approver, code-owner, stale-review and last-push items need a second maintainer. Scorecard also cannot fully read rulesets without an elevated token. |
-| **Code-Review** | 0 | Not fixable alone | It counts changesets approved by someone other than the author (0 of 7 recent). Needs a second reviewer. |
-| **Maintained** | 0 | Time only | "Repository was created in the last 90 days". Clears by itself with regular commits and activity. |
+| **Maintained** (high) | 0 | Not about activity. The check refuses to score any repository **younger than 90 days**, and this one was created 2026-11-30. Commits are already weekly. | Time only: the earliest it can score is **2027-02-28**. Fabricating commits is the one thing that must not be done. |
+| **Code-Review** (high) | 0 | It counts changesets approved by someone other than the author (0 of 10). | A second reviewer. Ruled out for now. |
+| **Branch-Protection** (high) | 4 | Tiered scoring: a tier must be **fully** satisfied before the next one earns points. Tier 1 (no force push, no deletion) is met (3 points). **Tier 2 requires "at least 1 reviewer for approval"**, which is not met, so Tier 3 (required status checks, which *are* configured, 11 of them) currently earns nothing. The 4 is Tier 1 plus partial Tier 2 (pull request required, branch up to date). | Only an approval requirement lifts it. The four remaining warnings are `stale review dismissal`, `does not require approvers`, `codeowners review is not required`, `last push approval is disabled`. |
+| **CII-Best-Practices** (low) | 0 | No OpenSSF Best Practices badge. | The owner applying for the badge (not done on their behalf). |
+| **License** (low) | 0 | No `LICENSE` file. | The owner choosing a licence (a legal decision). |
 
-The remaining Scorecard findings: Fuzzing (none; would need a fuzz target, e.g. for the PDF/PPTX/DOCX parsers),
-CII-Best-Practices (apply for a badge), License (above), Security-Policy (above), and Pinned-Dependencies (next section).
+Resolved in this phase: Security-Policy (a real `SECURITY.md`), Fuzzing (Atheris), and all three Pinned-Dependencies findings.
+
+Optional, owner-only: enabling the ruleset option "Require approval of the most recent reviewable push" would add partial Tier 2 credit; with
+**0** required approvals it should have no practical effect, but that behaviour was not verified (changing the ruleset was out of scope).
 
 ## 3. Pinned dependencies
 
-Pinned-Dependencies had 19 findings. This change resolves **16** (14 workflow action references and 2 Docker base images).
+Pinned-Dependencies had 19 findings. All 19 are resolved: 16 earlier (14 workflow action references and 2 Docker base images) and the last 3 (unhashed `pip install`s) in this phase.
 
-* **Actions:** every `uses:` now references a full 40-character commit SHA with the version in a trailing comment.
-  Dependabot's `github-actions` ecosystem updates both the SHA and the comment, so pinning does not freeze them.
-  Each pin is the commit the previous tag pointed to (no version change). Nothing is pinned to a branch.
-* **Docker:** `FROM node:22-alpine@sha256:...` and `FROM python:3.12-slim@sha256:...` (tag kept for readability; the
-  digest is what is used). Dependabot's `docker` ecosystem updates digests. Base-image patches now arrive as Dependabot
-  PRs instead of being picked up silently by a moving tag; the Dockerfile still upgrades `libzstd1` explicitly and CI
-  still builds with `--pull --no-cache` and fails if `libzstd1` is older than the fix.
-* **Not resolved (3):** `pip install -e backend[dev]` in `ci.yml` and `security.yml`, and `pip install ./backend` in the
-  Dockerfile. Hash-pinning needs a second, generated, hashed requirements lockfile next to `pixi.lock`, which conflicts
-  with the project rule that Python dependencies live only in `backend/pyproject.toml` (with upper bounds) and
-  `pixi.lock`. Practical alternatives, none done here: run the CI jobs through `pixi install --locked` (hashes come from
-  `pixi.lock`), or generate a hashed requirements file for the Docker image only.
+* **Actions:** every `uses:` references a full 40-character commit SHA with the version in a trailing comment. Dependabot's `github-actions`
+  ecosystem updates both, so pinning does not freeze them.
+* **Docker base images:** `FROM ...@sha256:...` (tag kept for readability). Dependabot's `docker` ecosystem updates digests. The Dockerfile still upgrades
+  `libzstd1` and CI still builds with `--pull --no-cache` and fails if it is older than the fix.
+* **pip installs, without a second lockfile.** `pixi.lock` stays the only source of truth. `scripts/export_requirements.py` generates
+  `docker/runtime-requirements.txt` from it (the runtime dependency closure of `backend/pyproject.toml`, no extras, linux-64, Python 3.12, with the
+  wheel hashes `pixi.lock` records: 52 packages). `pixi run check-sync` (CI `dependency-sync`) fails if the file differs from what the lock produces.
+  The Docker image and the fuzz image install it with `pip install --require-hashes --no-deps`; the project itself is no longer pip-installed (it already ran from
+  source in the working directory). The CI `backend` (Ubuntu + Windows) and `audit` jobs run in the locked Pixi environment instead of `pip install -e backend[dev]`.
+  What Scorecard accepts, from its source: `--require-hashes`, or an editable `--no-deps` install from a local path, or `.whl` files only.
+  Trade-offs: the image contains exactly the versions in `pixi.lock` (before: the newest the bounds allowed at build time), and CI no longer notices on its own that a brand-new
+  upstream release breaks the app (caught on the Dependabot PR that proposes it). A Python dependency PR now needs `pixi lock` **and** `pixi run export-requirements`.
+* The pip bootstrap pin (`docker/pip-bootstrap/requirements.txt`) is in its own directory so Dependabot never sees the generated file.
 
 ### Action SHA verification
 
