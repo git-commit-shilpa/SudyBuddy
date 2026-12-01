@@ -35,11 +35,18 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # so `trivy_report` imports when run as a script
+import trivy_report  # noqa: E402
+
 API = "https://api.github.com"
 SEVERITIES = ["critical", "high", "medium", "low"]
 SBOM_WORKFLOW = "sbom.yml"
 SBOM_ARTIFACT = "sbom-cyclonedx"
 SELF_WORKFLOW = "security-dashboard.yml"
+TRIVY_WORKFLOW = "trivy-weekly.yml"
+TRIVY_ARTIFACT = "trivy-weekly-report"
+TRIVY_FILE = "trivy-weekly.json"
+TRIVY_STALE_DAYS = 10  # the scan is weekly; older than this means it stopped running
 DEPENDENCY_REVIEW_WORKFLOW = "dependency-review.yml"
 
 
@@ -233,6 +240,33 @@ def sbom_status(gh: GitHub, repo: str, branch: str) -> Result:
     return Result(True, info)
 
 
+def trivy_status(gh: GitHub, repo: str, branch: str, now: datetime) -> Result:
+    """Counts from the latest weekly report-only Trivy scan (includes vulnerabilities that have no fix yet)."""
+    run = latest_run(gh, repo, TRIVY_WORKFLOW, branch)
+    if not run.ok:
+        return unavailable(f"weekly Trivy scan: {run.reason} (it runs weekly and can be started manually)")
+    r = run.value
+    info = {"conclusion": r["conclusion"], "when": r["updated_at"], "url": r["html_url"], "summary": None,
+            "stale": (now - parse_ts(r["updated_at"])).days > TRIVY_STALE_DAYS}
+    if r["conclusion"] != "success":
+        return Result(True, info)
+    arts = gh.get(f"/repos/{repo}/actions/runs/{r['id']}/artifacts")
+    match = [a for a in (arts.value or {}).get("artifacts", []) if a["name"] == TRIVY_ARTIFACT] if arts.ok else []
+    if not match or match[0].get("expired"):
+        info["summary"] = unavailable("artifact missing or expired, so counts cannot be read")
+        return Result(True, info)
+    z = gh.download_zip(f"/repos/{repo}/actions/artifacts/{match[0]['id']}/zip")
+    if not z.ok:
+        info["summary"] = unavailable(z.reason)
+        return Result(True, info)
+    try:
+        with zipfile.ZipFile(io.BytesIO(z.value)) as zf:
+            info["summary"] = Result(True, trivy_report.summarize(json.loads(zf.read(TRIVY_FILE))))
+    except (KeyError, zipfile.BadZipFile, ValueError):  # missing file, bad zip, bad JSON or not a Trivy report
+        info["summary"] = unavailable(f"artifact does not contain a readable {TRIVY_FILE}")
+    return Result(True, info)
+
+
 # ---------------------------------------------------------------- rendering
 def render(repo: str, branch: str, gh: GitHub, alerts_token: str | None) -> str:
     now = datetime.now(UTC)
@@ -242,6 +276,7 @@ def render(repo: str, branch: str, gh: GitHub, alerts_token: str | None) -> str:
     sec = alerts_by_severity(gh, repo, "secret", alerts_token)
     dr = latest_run(gh, repo, DEPENDENCY_REVIEW_WORKFLOW, None)
     sbom = sbom_status(gh, repo, branch)
+    trivy = trivy_status(gh, repo, branch, now)
     wfs = workflow_statuses(gh, repo, branch)
 
     dates = [d for d in (cq_date, sc_date) if d]
@@ -293,6 +328,13 @@ def render(repo: str, branch: str, gh: GitHub, alerts_token: str | None) -> str:
         out.append(f"| CycloneDX SBOM workflow | {icon(sbom.value['conclusion'])} {sbom.value['conclusion']} |")
     else:
         out.append("| CycloneDX SBOM workflow | ⚠️ UNAVAILABLE |")
+    if trivy.ok and trivy.value["summary"] is not None and trivy.value["summary"].ok:
+        out.append(f"| Container image, weekly Trivy (incl. unfixed) | {trivy_report.one_line(trivy.value['summary'].value)}"
+                   + (" ⚠️ STALE" if trivy.value["stale"] else "") + " |")
+    elif trivy.ok:
+        out.append(f"| Container image, weekly Trivy (incl. unfixed) | {icon(trivy.value['conclusion'])} {trivy.value['conclusion']}, no counts |")
+    else:
+        out.append("| Container image, weekly Trivy (incl. unfixed) | ⚠️ UNAVAILABLE |")
 
     # --- code scanning
     out += ["", "## CodeQL alerts by severity", ""]
@@ -344,6 +386,23 @@ def render(repo: str, branch: str, gh: GitHub, alerts_token: str | None) -> str:
             out.append(na(files.reason))
     else:
         out.append(na(sbom.reason))
+
+    out += ["", "## Container image scan: weekly Trivy report (includes vulnerabilities with no fix yet)", ""]
+    if trivy.ok:
+        t = trivy.value
+        out.append(f"Latest `{TRIVY_WORKFLOW}` run on `{branch}`: {icon(t['conclusion'])} **{t['conclusion']}** on "
+                   f"{fmt_ts(t['when'])} ([run]({t['url']}))"
+                   + (f" ⚠️ **STALE: older than {TRIVY_STALE_DAYS} days, the weekly scan may have stopped running**" if t["stale"] else "")
+                   + "\n")
+        sm = t["summary"]
+        if sm is None:
+            out.append("No counts because the run did not succeed.")
+        elif sm.ok:
+            out.append(trivy_report.to_markdown(sm.value, heading=False))
+        else:
+            out.append(na(sm.reason))
+    else:
+        out.append(na(trivy.reason))
 
     out += ["", f"## Security workflow status (latest run on `{branch}`)", ""]
     if wfs.ok:
