@@ -37,6 +37,13 @@ Default is **`qwen2.5:3b`** (≈2 GB, fine on 8 GB RAM, ~1–3 min per quiz on a
 docker compose up --build        # UI + API on http://127.0.0.1:8000, talks to Ollama on your host
 ```
 
+## Contributing, support and policies
+
+* **Contribute:** [CONTRIBUTING.md](CONTRIBUTING.md) (how to fork, code standards, checks, and what a PR needs to be merged).
+* **Bugs and enhancement requests:** [GitHub Issues](https://github.com/git-commit-shilpa/SudyBuddy/issues).
+* **Security vulnerabilities:** report privately as described in [SECURITY.md](SECURITY.md); please do not open a public issue.
+* **License:** [MIT](LICENSE).
+
 ## Common tasks
 
 | Task | Command |
