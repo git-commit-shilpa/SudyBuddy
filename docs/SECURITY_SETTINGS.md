@@ -128,7 +128,28 @@ Impact of turning `ignore-unfixed` off:
   does not mean the image has no HIGH issues.
 * Findings below HIGH (MEDIUM and LOW) are not gated either way.
 
-Recommendation (not applied, it is a policy decision): keep `ignore-unfixed: true` for the gate, and add a **report-only**
-weekly job with `ignore-unfixed: false` that uploads the table as an artifact, so unfixed HIGH issues stay visible
-without blocking merges. Separately, `pip` 25.0.1 in the base image has fixed MEDIUM CVEs (fixed in 25.3 to 26.2);
-upgrading `pip` in the Dockerfile is a small change worth making, but it is outside this change.
+Decision taken: `ignore-unfixed: true` stays for the gate, and a **report-only weekly job** (`trivy-weekly.yml`) now scans
+with `ignore-unfixed: false` and all severities, uploads the JSON, and feeds counts to the security dashboard (see
+`SECURITY_DASHBOARD.md`).
+
+### Open decision: upgrading `pip` in the image (PR #41, not merged)
+
+`pip` 25.0.1 in the base image has 12 advisories (Trivy lists 5 MEDIUM and 1 LOW, none HIGH). Installing pip 26.3
+(hash-pinned) clears them (`pip-audit` and OSV: none for 26.3) but makes the HIGH gate fail:
+
+* pip 26.3 ships `pip/_vendor/bom.cdx.json`, a CycloneDX SBOM of its vendored libraries, which lists `setuptools 70.3.0`
+  (pip vendors only `pkg_resources` from it). Trivy reads that file and reports **CVE-2025-47273** (setuptools
+  `PackageIndex` path traversal, fixed in 78.1.1) as HIGH with a fix available.
+* Assessment: very likely a false positive. The vulnerable code is `setuptools.package_index`; pip's vendored copy
+  contains only `pkg_resources/__init__.py` (checked in the 26.3 wheel). pip 25.0.1 vendors the same copy but has no SBOM, so
+  it was never reported.
+
+Options (a decision for the owner, nothing was suppressed):
+
+| Option | Effect | Cost |
+|---|---|---|
+| **A. Remove pip from the final image** after installing the backend (`pip uninstall`) | Removes all 12 pip advisories and the vendored-setuptools finding; the runtime never calls pip; smaller attack surface | Changes the "upgrade pip" request into "remove pip"; the image can no longer `pip install` at run time (it does not need to) |
+| B. Upgrade pip and add a narrowly scoped, documented ignore for this one CVE and component | Keeps pip; the weekly report would still list it | It is a suppression, with an expiry/review date needed; weakens the gate for that CVE |
+| C. Leave pip 25.0.1 | No change | 5 MEDIUM and 1 LOW pip findings stay (not gated; visible in the weekly report) |
+
+Recommendation: **A**.

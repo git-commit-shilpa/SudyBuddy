@@ -11,12 +11,25 @@ for `main`. To inspect another branch locally: `DASHBOARD_BRANCH=<branch> python
 The report contains counts only: no alert details, package names, advisory ids or secret values. A metric that
 cannot be read is shown as **UNAVAILABLE** with a reason, never as zero.
 
+## Container image: weekly Trivy report
+
+`.github/workflows/trivy-weekly.yml` runs every Tuesday (and on manual dispatch, and on PRs that change the scan or the
+image definition). It scans the Docker image with `ignore-unfixed: false` and **all** severities, never fails on findings
+and never blocks a merge, and uploads `trivy-weekly.json` as the `trivy-weekly-report` artifact (90 days).
+The merge gate (`image-scan` in `security.yml`) is unchanged: `HIGH,CRITICAL`, exit code 1, `ignore-unfixed: true`.
+
+The dashboard reads that artifact and reports **counts only**: total per severity, split into findings that have a fix
+and findings with no fix yet, plus the HIGH/CRITICAL findings with a fix (what the gate fails on). If the scan has
+not run yet, failed, or its artifact is missing/expired/unreadable, the row says UNAVAILABLE (or the run's conclusion),
+never zero; a scan older than 10 days is marked STALE. CVE ids and package names are in the artifact, not the dashboard.
+Parsing lives in `scripts/trivy_report.py` (tested in `backend/tests/test_trivy_report.py`).
+
 ## Workflow token (`GITHUB_TOKEN`) permissions
 
 | Permission | Why |
 |---|---|
 | `contents: read` | check out the script |
-| `actions: read` | latest workflow runs, SBOM artifact download |
+| `actions: read` | latest workflow runs, SBOM and Trivy artifact downloads |
 | `security-events: read` | CodeQL and Scorecard code-scanning alerts |
 
 Everything else is `none` (`permissions: {}` at the workflow level).

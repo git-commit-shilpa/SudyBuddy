@@ -1,0 +1,36 @@
+name: Trivy weekly (report only)
+# Report only: this job never fails on findings and never blocks a merge. The merge gate is the `image-scan` job in
+# security.yml, which uses `ignore-unfixed: true` (vulnerabilities the vendor has not fixed yet are skipped). This job
+# scans the same image with ignore-unfixed OFF and ALL severities, so unfixed exposure stays visible. The result is
+# uploaded as an artifact and summarised in the security dashboard (counts only).
+on:
+  schedule: [{ cron: "0 5 * * 2" }]   # Tuesdays, after Monday's Security run and Dependabot PRs
+  workflow_dispatch:
+  pull_request:                        # only when the scan itself or the image definition changes, so edits self-test
+    paths: [".github/workflows/trivy-weekly.yml", "scripts/trivy_report.py", "Dockerfile", "docker/**"]
+permissions:
+  contents: read   # reads the repo; results go to an artifact and the job summary only (no code-scanning upload)
+
+jobs:
+  trivy-report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build --pull --no-cache -t studybuddy:weekly .   # fresh base + packages, never a stale cached layer
+      # Same pinned action as security.yml (full SHA of v0.36.0; its nested setup-trivy is on the allowlist).
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: studybuddy:weekly
+          format: json
+          output: trivy-weekly.json
+          severity: "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL"
+          ignore-unfixed: false
+          exit-code: "0"
+      - name: Summarise (counts only)
+        run: python3 scripts/trivy_report.py trivy-weekly.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-weekly-report
+          path: trivy-weekly.json
+          if-no-files-found: error
+          retention-days: 90
