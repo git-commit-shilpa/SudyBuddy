@@ -36,6 +36,11 @@ jobs:
           v=$(docker run --rm --entrypoint dpkg-query studybuddy:scan -W -f='${Version}' libzstd1)
           echo "installed libzstd1: $v"
           dpkg --compare-versions "$v" ge 1.5.7+dfsg-1+deb13u1
+      - name: Verify pip is patched (the base image ships 25.0.1, which has known advisories fixed in 26.2.0)
+        run: |
+          v=$(docker run --rm --entrypoint pip studybuddy:scan --version | awk '{print $2}')
+          echo "installed pip: $v"
+          dpkg --compare-versions "$v" ge 26.2.0
       # Pinned to the full commit SHA of the GPG-verified v0.36.0 release (tags were re-issued with a "v" prefix
       # after the March 2026 supply-chain incident; the old "0.28.0" tag no longer exists).
       # Allowlist needs: aquasecurity/trivy-action@<this sha> and its nested aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514

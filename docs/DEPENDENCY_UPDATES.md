@@ -95,3 +95,10 @@ it is now untracked and ignored (`*.tsbuildinfo` in `.gitignore`).
 `pixi.toml` requires `nodejs >=22.22.2,<23`. `jsdom` 31 declares `node ^22.22.2 || ^24.15.0 || >=26` and
 `@testing-library/jest-dom` 7 declares `node >=22`, so Node 20 and older 22.x patch releases are no longer supported for the
 frontend tests. CI uses `node-version: 22` (latest 22.x); the Docker build stage uses `node:22-alpine`.
+
+## pip in the Docker image
+
+The `python:3.12-slim` base image ships pip 25.0.1 (12 known advisories). The Dockerfile installs a patched pip from
+`docker/requirements.txt` with `--require-hashes`, the `image-scan` job fails if the image's pip is older than 26.2.0, and
+Dependabot watches `/docker`. If a Dependabot PR bumps the version without refreshing the hashes, the `docker` job fails
+on the hash mismatch; fix it by copying the new wheel and sdist SHA-256 values from the file list on pypi.org/project/pip.

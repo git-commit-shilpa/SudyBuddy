@@ -14,6 +14,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 STUDYBUDDY_DATA_DIR=/data STUDY
 RUN apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade libzstd1 \
     && rm -rf /var/lib/apt/lists/*
+# Security: the base image's pip (25.0.1) has known advisories; install a hash-pinned, patched pip (docker/requirements.txt).
+COPY docker/requirements.txt /tmp/docker-requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r /tmp/docker-requirements.txt && rm /tmp/docker-requirements.txt
 RUN useradd --create-home --uid 10001 app && mkdir /data && chown app /data
 WORKDIR /app
 COPY backend/pyproject.toml backend/pyproject.toml
