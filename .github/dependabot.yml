@@ -41,10 +41,12 @@ updates:
     directory: /
     schedule: { interval: weekly, day: monday }
     labels: [dependencies, docker]
-  # The hash-pinned pip that the Docker image installs (docker/requirements.txt). Fails closed: if a PR's hashes are not refreshed,
-  # the `docker` CI job fails on the hash mismatch, so it can never merge silently broken.
+  # The hash-pinned pip that the Docker image uses for its build (docker/pip-bootstrap/requirements.txt). Fails closed: if a PR's hashes
+  # are not refreshed, the `docker` CI job fails on the hash mismatch, so it can never merge silently broken.
+  # It lives in its own directory ON PURPOSE: Dependabot treats every requirements-looking .txt file in a watched directory as
+  # updatable, and docker/runtime-requirements.txt is GENERATED from pixi.lock and must never be edited by a bot.
   - package-ecosystem: pip
-    directory: /docker
+    directory: /docker/pip-bootstrap
     schedule: { interval: weekly, day: monday }
     labels: [dependencies, docker]
     cooldown: { default-days: 3, semver-major-days: 14 }
