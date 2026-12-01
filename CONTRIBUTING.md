@@ -190,6 +190,14 @@ Contributions are likely to be declined if they weaken a security control, add a
 * Do not suppress or dismiss a security finding to get a PR through; fix it, or explain it in the PR for the maintainer to decide.
 * Security-relevant configuration is described in [docs/SECURITY_SETTINGS.md](docs/SECURITY_SETTINGS.md); how vulnerabilities are handled is in [docs/INCIDENT_RESPONSE.md](docs/INCIDENT_RESPONSE.md).
 
+## Releases
+
+Releases use [Semantic Versioning](https://semver.org/) (see the [README](README.md#releases-and-versioning)). Every user-visible change adds a line under
+`[Unreleased]` in [CHANGELOG.md](CHANGELOG.md) ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/)). To release, the maintainer opens a normal PR that
+moves those lines under the new version, bumps the version in `frontend/package.json` (and its lock file), `backend/pyproject.toml`, `pixi.toml` and `backend/app/main.py`,
+and adds `docs/release-notes/vX.Y.Z.md`; after the PR passes all required checks and is merged, the tag `vX.Y.Z` is created on that `main` commit and a GitHub Release is published with those notes.
+Release notes must state security fixes accurately and list known remaining issues; they never claim the software is vulnerability-free.
+
 ## Documentation expectations
 
 * Update the [README](README.md) and the relevant file in `docs/` whenever behaviour, commands, configuration, or security settings change, in the same PR.

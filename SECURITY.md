@@ -5,11 +5,13 @@ on a best-effort basis. This policy says how to report a security vulnerability,
 
 ## Supported versions
 
-StudyBuddy has no tagged releases yet. Only the latest commit on the `main` branch receives security fixes.
+StudyBuddy releases follow [Semantic Versioning](https://semver.org/) (see the [README](README.md#releases-and-versioning)). The project is at 0.x,
+so only the latest release and the `main` branch receive security fixes; fixes are released as PATCH versions and listed in [CHANGELOG.md](CHANGELOG.md).
 
 | Version | Supported |
 |---|---|
 | `main` (latest commit) | Yes |
+| Latest release (currently `v0.1.0`) | Yes |
 | Anything else (older commits, forks, local modifications) | No |
 
 ## Reporting a vulnerability

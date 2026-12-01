@@ -44,6 +44,16 @@ docker compose up --build        # UI + API on http://127.0.0.1:8000, talks to O
 * **Security vulnerabilities:** report privately as described in [SECURITY.md](SECURITY.md); please do not open a public issue.
 * **License:** [MIT](LICENSE).
 
+## Releases and versioning
+
+* **Releases:** [GitHub Releases](https://github.com/git-commit-shilpa/SudyBuddy/releases) (latest: **v0.1.0**). Each release has human-written notes (features, security fixes, known limitations) in
+  [docs/release-notes](docs/release-notes/), and every change is summarised in [CHANGELOG.md](CHANGELOG.md) ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format).
+* **Versioning:** [Semantic Versioning](https://semver.org/) `MAJOR.MINOR.PATCH`. While the major version is 0, the API and the data format may change in any minor release.
+  After 1.0.0: breaking changes bump MAJOR, backwards-compatible features bump MINOR, and fixes (including security fixes) bump PATCH.
+* **Tags:** each release is a git tag `vX.Y.Z` on a commit of `main` that passed all required checks. The version is kept identical in `frontend/package.json`,
+  `backend/pyproject.toml`, `pixi.toml` and the FastAPI app (`backend/app/main.py`); change all four together in the release PR.
+* **Get a release:** `git clone https://github.com/git-commit-shilpa/SudyBuddy.git` then `git checkout v0.1.0` (no packaged download yet), then follow the Quick start.
+
 ## Common tasks
 
 | Task | Command |
