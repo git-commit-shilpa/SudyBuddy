@@ -41,6 +41,13 @@ updates:
     directory: /
     schedule: { interval: weekly, day: monday }
     labels: [dependencies, docker]
+  # The hash-pinned pip that the Docker image installs (docker/requirements.txt). Fails closed: if a PR's hashes are not refreshed,
+  # the `docker` CI job fails on the hash mismatch, so it can never merge silently broken.
+  - package-ecosystem: pip
+    directory: /docker
+    schedule: { interval: weekly, day: monday }
+    labels: [dependencies, docker]
+    cooldown: { default-days: 3, semver-major-days: 14 }
 # Dependabot has no native Pixi support: Python dependencies are declared once in backend/pyproject.toml
 # (which Dependabot reads). pixi.lock is NOT refreshed automatically: run `pixi lock` on the PR branch
 # and commit pixi.lock (CI's dependency-sync fails until then). Details: docs/DEPENDENCY_UPDATES.md

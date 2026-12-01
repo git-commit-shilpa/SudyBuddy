@@ -95,3 +95,21 @@ it is now untracked and ignored (`*.tsbuildinfo` in `.gitignore`).
 `pixi.toml` requires `nodejs >=22.22.2,<23`. `jsdom` 31 declares `node ^22.22.2 || ^24.15.0 || >=26` and
 `@testing-library/jest-dom` 7 declares `node >=22`, so Node 20 and older 22.x patch releases are no longer supported for the
 frontend tests. CI uses `node-version: 22` (latest 22.x); the Docker build stage uses `node:22-alpine`.
+
+## pip in the Docker image
+
+The `python:3.12-slim` base image ships pip 25.0.1 (12 known advisories). The Dockerfile installs a patched pip from
+`docker/requirements.txt` with `--require-hashes` **for the build only**: it fails the build unless the installed version
+equals the one pinned there, uses it to install the app, then removes pip (and the stdlib `ensurepip`, whose bundled wheel
+is the vulnerable 25.0.1) so the final image has no pip. Nothing at run time needs it (the app code and all 52 runtime
+distributions were checked for imports and calls of pip). Why remove it instead of just upgrading: pip 26.x ships an SBOM
+(`pip/_vendor/bom.cdx.json`) listing its vendored `setuptools 70.3.0`, which Trivy reports as CVE-2025-47273 even though
+the vulnerable module is not in pip's vendored copy; removing pip avoids both that and the 12 advisories without a suppression.
+
+CI checks the result: the `image-scan` job fails if `pip`/`ensurepip` can be imported, a pip executable is on `PATH`, or any
+`pip*` file or `bom.cdx.json` is left in the image; the `docker` job starts the container (read-only, no capabilities, like
+docker-compose), waits for the Docker health status and runs `scripts/docker_smoke.py` inside it.
+
+Dependabot watches `/docker` (the build-stage pip). If a Dependabot PR bumps the version without refreshing the hashes, the
+`docker` job fails on the hash mismatch; fix it by copying the new wheel and sdist SHA-256 values from the file list on
+pypi.org/project/pip.
