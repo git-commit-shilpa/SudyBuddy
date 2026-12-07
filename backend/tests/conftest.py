@@ -5,6 +5,7 @@ _TMP = tempfile.mkdtemp(prefix="studybuddy-test-")
 os.environ["STUDYBUDDY_DATA_DIR"] = _TMP
 os.environ["STUDYBUDDY_DATABASE_URL"] = "sqlite://"
 os.environ["STUDYBUDDY_LLM_PROVIDER"] = "fake"
+os.environ["STUDYBUDDY_ALLOWED_HOSTS"] = '["testserver","localhost"]'  # TestClient's default Host is "testserver"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
