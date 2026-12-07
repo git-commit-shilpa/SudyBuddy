@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import re
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -82,6 +83,95 @@ def check_zip_safety(data: bytes, kind: str, max_uncompressed: int) -> None:
     needed = "ppt/presentation.xml" if kind == "pptx" else "word/document.xml"
     if needed not in names:
         raise IngestionError(f"The file is not a valid {kind.upper()} document.")
+
+
+def _resolve(obj):
+    return obj.get_object() if hasattr(obj, "get_object") else obj
+
+
+def _inflated_len(raw: bytes, limit: int) -> int:
+    """Size of a Flate stream once inflated. Stops just past `limit`, so a bomb is never fully expanded."""
+    inflater = zlib.decompressobj()
+    total = 0
+    try:
+        while raw and total <= limit:
+            chunk = inflater.decompress(raw, 1 << 20)  # at most 1 MiB out per step
+            if not chunk:
+                break
+            total += len(chunk)
+            raw = inflater.unconsumed_tail
+    except zlib.error:
+        pass  # corrupt data: pypdf copes with it page by page, and it can't inflate to anything big
+    return total
+
+
+def _stream_len(stream, limit: int) -> int:
+    """Decoded size of one PDF stream, counted without expanding it past `limit`."""
+    if not hasattr(stream, "get_data"):
+        return 0
+    flt = _resolve(stream.get("/Filter"))
+    names = [str(_resolve(f)) for f in flt] if isinstance(flt, list) else ([str(flt)] if flt else [])
+    raw = getattr(stream, "_data", None)
+    if names and names[0] in ("/FlateDecode", "/Fl") and isinstance(raw, bytes | bytearray):
+        return _inflated_len(bytes(raw), limit)
+    try:  # other filters: pypdf's own per-stream output cap applies
+        return len(stream.get_data())
+    except Exception as e:  # noqa: BLE001
+        return limit + 1 if type(e).__name__ == "LimitReachedError" else 0
+
+
+def check_pdf_safety(data: bytes, max_pages: int, max_content: int) -> None:
+    """Reject PDFs with too many pages, or whose page content inflates to an unsafe size (decompression bomb).
+
+    Text extraction inflates every page's content stream, and the Form XObjects it draws, each time a page
+    uses them. So these are counted once per page that references them, and the count stops as soon as the
+    budget is exceeded. Images are not counted: text extraction never decodes them."""
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted and not reader.decrypt(""):
+            return  # parse_pdf reports password-protected files
+        if len(reader.pages) > max_pages:
+            raise IngestionError(f"This PDF has {len(reader.pages)} pages; StudyBuddy reads at most {max_pages}. "
+                                 "Split it into parts and upload those.")
+        sizes: dict = {}
+        total = 0
+
+        def key_of(ref, obj):
+            return (ref.idnum, ref.generation) if hasattr(ref, "idnum") else id(obj)
+
+        def add(ref) -> None:
+            nonlocal total
+            obj = _resolve(ref)
+            key = key_of(ref, obj)
+            if key not in sizes:
+                sizes[key] = _stream_len(obj, max_content - total)
+            total += sizes[key]
+            if total > max_content:
+                raise IngestionError("The PDF expands to an unsafe amount of page content and was rejected.")
+
+        def walk(resources, seen: set, depth: int) -> None:
+            xobjects = _resolve(_resolve(resources).get("/XObject")) if resources is not None else None
+            if not hasattr(xobjects, "values") or depth > 8:
+                return
+            for ref in xobjects.values():
+                obj = _resolve(ref)
+                key = key_of(ref, obj)
+                if key in seen or not hasattr(obj, "get") or obj.get("/Subtype") != "/Form":
+                    continue
+                seen.add(key)
+                add(ref)
+                walk(obj.get("/Resources"), seen, depth + 1)
+
+        for page in reader.pages:
+            contents = _resolve(page.get("/Contents"))
+            for part in contents if isinstance(contents, list) else [contents]:
+                if part is not None:
+                    add(part)
+            walk(page.get("/Resources"), set(), 0)
+    except IngestionError:
+        raise
+    except Exception as e:  # noqa: BLE001 - if the guard can't read it, the file isn't parsed at all
+        raise IngestionError("The PDF could not be read. It may be corrupted.") from e
 
 
 def parse_pdf(data: bytes) -> ParsedDoc:
