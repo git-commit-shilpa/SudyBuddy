@@ -11,9 +11,10 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFi
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from ..ai.client import OLLAMA_UNREACHABLE, LLMError, get_llm
-from ..config import get_settings
+from ..config import Settings, get_settings
 from ..db import get_db
 from ..ids import Id
 from ..ingestion import parsers
@@ -187,6 +188,22 @@ def list_materials(cid: Id, db: Session = Depends(get_db)):
         select(Material).where(Material.course_id == cid).order_by(Material.created_at))]
 
 
+def _ingest(name: str, data: bytes, s: Settings):
+    """Validate and read an uploaded file: the type, the size guards, the text and the picture count."""
+    kind = parsers.detect_type(name, data[:16])
+    if kind in ("pptx", "docx"):
+        parsers.check_zip_safety(data, kind, s.max_uncompressed_mb * 1024 * 1024)
+    elif kind == "pdf":
+        parsers.check_pdf_safety(data, s.max_pdf_pages, s.max_pdf_content_mb * 1024 * 1024)
+    doc = parsers.parse_file(kind, data)
+    try:
+        media_n = count_media(kind, data)
+    except Exception:  # noqa: BLE001 - a file whose pictures can't even be listed is treated as text-only
+        log.exception("media scan failed")
+        media_n = 0
+    return kind, doc, media_n
+
+
 @router.post("/courses/{cid}/materials", status_code=201)
 async def upload_material(cid: Id, file: UploadFile, bg: BackgroundTasks, db: Session = Depends(get_db)):
     s = get_settings()
@@ -201,11 +218,8 @@ async def upload_material(cid: Id, file: UploadFile, bg: BackgroundTasks, db: Se
     name = (file.filename or "upload").replace("\\", "/").rsplit("/", 1)[-1][:200] or "upload"
     if not data:
         raise HTTPException(422, "The file is empty.")
-    try:
-        kind = parsers.detect_type(name, data[:16])
-        if kind in ("pptx", "docx"):
-            parsers.check_zip_safety(data, kind, s.max_uncompressed_mb * 1024 * 1024)
-        doc = parsers.parse_file(kind, data)
+    try:  # in a worker thread: reading a hostile file may be slow and must not freeze the whole server
+        kind, doc, media_n = await run_in_threadpool(_ingest, name, data, s)
     except parsers.IngestionError as e:
         raise HTTPException(422, str(e)) from e
 
@@ -215,11 +229,6 @@ async def upload_material(cid: Id, file: UploadFile, bg: BackgroundTasks, db: Se
     dest.write_bytes(data)
 
     usable = [u for u in doc.units if len(u.text) >= s.min_unit_chars]
-    try:
-        media_n = count_media(kind, data)
-    except Exception:  # noqa: BLE001 - a file whose pictures can't even be listed is treated as text-only
-        log.exception("media scan failed")
-        media_n = 0
     m = Material(
         course_id=cid, filename=name, stored_path=rel, file_type=kind, size_bytes=len(data),
         sha256=hashlib.sha256(data).hexdigest(), unit_kind=doc.unit_kind, unit_count=len(doc.units),
