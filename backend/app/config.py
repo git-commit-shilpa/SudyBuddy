@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     max_uncompressed_mb: int = 300  # zip-bomb guard for pptx/docx
     min_unit_chars: int = 40  # below this a page/slide is treated as having no usable text
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    # Host names the API answers to (port ignored). Anything else is refused, which blocks DNS-rebinding
+    # attacks from web pages. Set STUDYBUDDY_ALLOWED_HOSTS='["myhost"]' to serve it under another name.
+    allowed_hosts: list[str] = ["localhost", "127.0.0.1"]
 
     @property
     def models_dir(self) -> Path:
