@@ -365,7 +365,8 @@ def default_session() -> Session:
 
         from app.main import app
 
-        client = TestClient(app, raise_server_exceptions=False)  # a server error must come back as a 500 to assert on
+        # A server error must come back as a 500 to assert on. The Host is "localhost": the API refuses any other.
+        client = TestClient(app, base_url="http://localhost", raise_server_exceptions=False)
         client.__enter__()  # runs the lifespan: migrations on the fresh database
         _SESSION = Session(client)
     return _SESSION

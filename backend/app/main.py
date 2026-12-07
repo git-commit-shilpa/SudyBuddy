@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import update
@@ -17,6 +19,7 @@ from .routers import content, core
 
 log = logging.getLogger("studybuddy")
 DIST = get_settings().frontend_dist
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
 @asynccontextmanager
@@ -43,6 +46,19 @@ def create_app() -> FastAPI:
         CORSMiddleware, allow_origins=s.cors_origins, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type"],
     )
+
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=s.allowed_hosts)
+
+    @app.middleware("http")
+    async def block_cross_site_writes(request: Request, call_next):
+        """CORS only stops a page from *reading* a response. A multipart POST is a "simple" request that
+        the browser sends anyway, so refuse state-changing requests from any origin that isn't ours."""
+        origin = request.headers.get("origin")
+        if origin and request.method not in SAFE_METHODS:
+            same_origin = urlparse(origin).netloc == request.headers.get("host")
+            if not same_origin and origin not in s.cors_origins:
+                return JSONResponse(status_code=403, content={"detail": "Cross-site request refused."})
+        return await call_next(request)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
