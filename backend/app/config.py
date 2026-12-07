@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     num_ctx: int = 8192
     max_upload_mb: int = 50
     max_uncompressed_mb: int = 300  # zip-bomb guard for pptx/docx
+    max_pdf_pages: int = 2000  # PDFs with more pages are refused (the user can split them)
+    max_pdf_content_mb: int = 32  # decompression-bomb guard: all page content of one PDF, once inflated
     min_unit_chars: int = 40  # below this a page/slide is treated as having no usable text
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     # Host names the API answers to (port ignored). Anything else is refused, which blocks DNS-rebinding
