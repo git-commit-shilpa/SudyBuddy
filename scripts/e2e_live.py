@@ -53,7 +53,7 @@ def timed(label: str, fn):
 
 
 def main() -> int:
-    with TestClient(app) as c:
+    with TestClient(app, base_url="http://localhost") as c:  # the API only answers to localhost / 127.0.0.1
         st = c.get(f"{API}/ai/status").json()
         check("Ollama reachable and model installed", st["available"] and st["model_installed"], st["message"])
         if not (st["available"] and st["model_installed"]):
